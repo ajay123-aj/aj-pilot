@@ -56,7 +56,7 @@ The platform owner runs AJ Pilot as a **multi-tenant SaaS**. Organisations sign 
 
 1. **Servers:** add over SSH, system profile, live statistics, health monitoring, reboot, browser terminal.
 2. **Server administration:** systemd services, cron jobs, Ubuntu users and SSH keys, file manager, nginx sites and SSL, nginx log analysis with blocklist and fail2ban.
-3. **Installations:** one-click Docker, Docker Compose, MySQL, PostgreSQL, MongoDB, Redis, EMQX and Elasticsearch (as containers).
+3. **Installations:** one-click Docker, Docker Compose, MySQL, PostgreSQL, MongoDB, Redis, EMQX, RabbitMQ and Elasticsearch (as containers).
 4. **App deployment:** Node.js family (Next.js, NestJS, Nuxt, Angular, React/Vite/Vue, static, plain Node) built into Docker images, with one or many containers, volumes, environment variables and an optional Docker Hub push.
 5. **Auto deploy:** by webhook (GitHub, GitLab, Bitbucket) or polling, triggered on every commit or only on merges.
 6. **Domains:** Cloudflare DNS + nginx + Let's Encrypt, or a Cloudflare Zero Trust tunnel for servers with no open ports.

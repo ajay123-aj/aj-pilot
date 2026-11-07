@@ -178,6 +178,8 @@ sequenceDiagram
   U->>P: Polls status every few seconds while building
 ```
 
+**Detection progress (browser only).** `/api/apps/folders` and `/api/apps/inspect` are single requests with no progress events, so the Custom service dialog cannot show a percentage. Instead `public/app.js` draws a spinner, an indeterminate `.meter` bar and an elapsed timer (updated every 200 ms) from the moment the request is sent until it settles, then reports the measured time in the result (`Detected in 2.4 s`, or appended to the error). The timer is per request and stops when that request settles; a newer folder scan (another branch picked) stops the older one's timer and replaces its indicator. No server change is involved.
+
 Reading a repository before it is cloned (files, folder listing, the project-folder scan, recent commits) goes through the provider's API with the branch as the ref. Bitbucket's `/src/{ref}/…` and `/commits/{ref}` answer *Commit not found* for a branch name containing `/` (`feature/x`), however it is encoded, so for Bitbucket such a branch is first resolved to its head commit through `/refs/branches/{name}` (then `/refs/tags/{name}`), and the commit hash is used in those URLs. A branch that does not exist reads as empty, as before.
 
 **Auto deploy** reaches the same deploy path from two triggers:

@@ -27,8 +27,8 @@ const field = (name, label, opts = {}) => ({
  * A second (or third) port the service publishes.
  *
  * Most things here answer on one port. A broker or a search engine does not —
- * EMQX has its dashboard beside MQTT, Elasticsearch its transport port beside
- * the API — and hiding those behind `docker exec` would make them useless.
+ * EMQX has its dashboard beside MQTT, RabbitMQ its management UI beside AMQP,
+ * Elasticsearch its transport port beside the API — and hiding those behind `docker exec` would make them useless.
  */
 const port = (name, label, containerPort, opts = {}) => ({
   name,
@@ -196,6 +196,38 @@ export const CATALOG = [
     ],
   },
   {
+    key: 'rabbitmq',
+    label: 'RabbitMQ',
+    tagline: 'Message broker with queues, exchanges and a web console',
+    icon: '🐇',
+    kind: 'container',
+    requiresDocker: true,
+    image: 'rabbitmq',
+    // Only the -management images carry the web console on 15672.
+    defaultTag: '4-management',
+    tags: ['4-management', '4-management-alpine', '3.13-management'],
+    containerPort: 5672,
+    defaultPort: 5672,
+    volumePath: '/var/lib/rabbitmq',
+    extraPorts: [
+      port('management_port', 'Management UI port', 15672, { hint: 'The web console — sign in with the user and password below.' }),
+    ],
+    // RabbitMQ names its data folder after the host name (rabbit@<hostname>).
+    // Docker gives every new container a random one, so without a fixed name a
+    // rebuild or port change would start an empty node beside the old data.
+    runArgs: ['--hostname', 'rabbitmq'],
+    detail: 'Runs the official RabbitMQ image with the management plugin and its data on a named volume. AMQP is '
+      + 'published on the first port and the management UI on its own, so queues can be watched from a browser.',
+    fields: [
+      field('user', 'Admin user', {
+        default: 'admin', placeholder: 'admin', env: 'RABBITMQ_DEFAULT_USER',
+        hint: 'Signs in to AMQP and the management UI. Not "guest" — RabbitMQ only lets guest in from inside the container.',
+      }),
+      field('password', 'Admin password', { type: 'password', required: true, env: 'RABBITMQ_DEFAULT_PASS', hint: 'At least 8 characters.' }),
+      field('vhost', 'Virtual host', { placeholder: '/', env: 'RABBITMQ_DEFAULT_VHOST', hint: 'Leave empty for the default "/".' }),
+    ],
+  },
+  {
     key: 'elasticsearch',
     label: 'Elasticsearch',
     tagline: 'Search and analytics engine',
@@ -328,6 +360,21 @@ export function containerPlan(entry, values = {}) {
       throw new Error('EMQX refuses a dashboard password shorter than 8 characters');
     }
     env.EMQX_DASHBOARD__DEFAULT_USERNAME = 'admin';
+  }
+
+  if (entry.key === 'rabbitmq') {
+    // Without a user the image falls back to guest, which can only sign in
+    // from inside the container — useless, and a well-known login besides.
+    env.RABBITMQ_DEFAULT_USER = env.RABBITMQ_DEFAULT_USER || 'admin';
+    if (env.RABBITMQ_DEFAULT_USER.toLowerCase() === 'guest') {
+      throw new Error('Pick a user other than "guest" — RabbitMQ only lets guest sign in from inside the container');
+    }
+    if (!/^[A-Za-z0-9._@-]{1,64}$/.test(env.RABBITMQ_DEFAULT_USER)) {
+      throw new Error('The RabbitMQ user may use letters, digits and . _ @ - only');
+    }
+    if (String(values.password ?? '').trim().length < 8) {
+      throw new Error('The RabbitMQ password must be at least 8 characters');
+    }
   }
 
   return { env, command };

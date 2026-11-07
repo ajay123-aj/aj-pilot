@@ -48,6 +48,28 @@ describe('integrations', () => {
       expectStatus(await org.admin.del(`/api/credentials/${made.id}`), 200);
     });
 
+    it('renames an account without touching its token or stored account', async () => {
+      const extra = { account: { username: 'someone', repositoryCount: 3 } };
+      const made = expectStatus(await org.admin.post('/api/credentials', { provider: 'dockerhub', name: `hub-${uid()}`, username: 'someone', secret: 'dckr_pat_KEEP', extra }), 201);
+      const taken = expectStatus(await org.admin.post('/api/credentials', { provider: 'dockerhub', name: `hub-${uid()}`, username: 'other', secret: 'x' }), 201);
+      const alias = `Company Docker Hub ${uid()}`;
+
+      const renamed = expectStatus(await org.admin.put(`/api/credentials/${made.id}/name`, { name: `  ${alias}  ` }), 200);
+      assert.equal(renamed.name, alias, 'trimmed');
+      assert.deepEqual(renamed.extra.account, extra.account, 'stored account kept');
+      assert.equal(renamed.secretHint, made.secretHint, 'token kept');
+
+      assert.equal((await org.admin.put(`/api/credentials/${made.id}/name`, { name: '   ' })).status, 400);
+      assert.equal((await org.admin.put(`/api/credentials/${made.id}/name`, { name: 'x'.repeat(191) })).status, 400);
+      assert.equal((await org.admin.put(`/api/credentials/${made.id}/name`, { name: taken.name })).status, 409);
+      assert.equal((await viewer.put(`/api/credentials/${made.id}/name`, { name: 'nope' })).status, 403);
+      const other = await organisation(boss, { plan: (await plans(boss)).pro });
+      assert.equal((await other.admin.put(`/api/credentials/${made.id}/name`, { name: 'mine now' })).status, 404);
+
+      expectStatus(await org.admin.del(`/api/credentials/${made.id}`), 200);
+      expectStatus(await org.admin.del(`/api/credentials/${taken.id}`), 200);
+    });
+
     it('another organisation cannot reach the credential', async () => {
       const made = expectStatus(await org.admin.post('/api/credentials', { provider: 'dockerhub', name: `iso-${uid()}`, username: 'u', secret: 's' }), 201);
       const other = await organisation(boss, { plan: (await plans(boss)).pro });
@@ -138,11 +160,14 @@ describe('integrations', () => {
     it('lists what can be installed', async () => {
       const c = expectStatus(await viewer.get('/api/installs/catalog'), 200);
       const keys = c.catalog.map((x) => x.key);
-      for (const k of ['docker', 'compose', 'nginx', 'mysql', 'postgres', 'mongo', 'redis']) assert.ok(keys.includes(k), k);
+      for (const k of ['docker', 'compose', 'nginx', 'mysql', 'postgres', 'mongo', 'redis', 'rabbitmq']) assert.ok(keys.includes(k), k);
       // What has to be on the server first.
       const req = (k) => c.catalog.find((x) => x.key === k).requires;
       assert.deepEqual(req('nginx-logs'), ['nginx']);
       assert.deepEqual(req('mysql'), ['docker']);
+      assert.deepEqual(req('rabbitmq'), ['docker']);
+      // The broker's management UI is a second port, published by default.
+      assert.deepEqual(c.catalog.find((x) => x.key === 'rabbitmq').extraPorts.map((p) => p.containerPort), [15672]);
       assert.deepEqual(req('nginx'), []);
       assert.equal((await viewer.get('/api/installs/requirements?kind=nope&server_id=1')).status, 400);
       expectStatus(await viewer.get('/api/installs'), 200);

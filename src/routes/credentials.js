@@ -213,6 +213,40 @@ credentialsRouter.put('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+/*
+ * Rename only — the alias shown on cards and pickers. PUT /:id rebuilds
+ * `extra` from the body, which for git, Cloudflare and Docker Hub would drop
+ * the stored account, zones and OAuth refresh token, so a name change gets
+ * its own route that touches nothing else.
+ */
+credentialsRouter.put('/:id/name', async (req, res, next) => {
+  try {
+    const row = await getRow(req.params.id, req.orgId);
+    if (!row) return res.status(404).json({ error: 'Credential not found' });
+
+    const name = String(req.body.name ?? '').trim().replace(/\s+/g, ' ');
+    if (!name) return res.status(400).json({ error: 'Give the account a name' });
+    if (name.length > 190) return res.status(400).json({ error: 'The name can be at most 190 characters' });
+    if (name === row.name) return res.json(await publicCredential(row));
+
+    const taken = await one(
+      'SELECT id FROM credentials WHERE org_id = ? AND provider = ? AND name = ? AND id <> ?',
+      [req.orgId, row.provider, name, row.id]
+    );
+    if (taken) return res.status(409).json({ error: `Another account is already called "${name}"` });
+
+    try {
+      await run('UPDATE credentials SET name = ? WHERE id = ? AND org_id = ?', [name, row.id, req.orgId]);
+    } catch (err) {
+      // Two renames racing to the same name: the unique key has the last word.
+      if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: `Another account is already called "${name}"` });
+      throw err;
+    }
+    await logActivity('credential', row.id, 'renamed', `Renamed ${row.provider} account "${row.name}" to "${name}"`);
+    res.json(await publicCredential(await getRow(row.id, req.orgId)));
+  } catch (err) { next(err); }
+});
+
 credentialsRouter.delete('/:id', async (req, res, next) => {
   try {
     const row = await getRow(req.params.id, req.orgId);

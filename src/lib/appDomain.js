@@ -220,7 +220,7 @@ async function viaDns({ row, server, token, zone, config, log }) {
       await log(`Cloudflare already has ${row.domain} → ${ip}; using it.`);
     } else if (existing.length) {
       const r = existing[0];
-      throw new Error(`${row.domain} already has a ${r.type} record on Cloudflare (→ ${r.content}). Delete or change it under Account management → Cloudflare → DNS, then retry.`);
+      throw new Error(`${row.domain} already has a ${r.type} record on Cloudflare (→ ${r.content}). Delete or change it under Accounts → Cloudflare → DNS, then retry.`);
     } else {
       record = await createDnsRecord(token, zone.id, buildDnsRecord({
         type: 'A', name: row.domain, content: ip, proxied: false, ttl: 1, comment: `AJ Pilot app ${row.name}`,

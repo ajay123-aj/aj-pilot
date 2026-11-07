@@ -150,7 +150,7 @@ function jsonLd(url, plans) {
         'Auto deploy on every push or on merged pull / merge requests, per branch', 'GitHub, GitLab and Bitbucket webhooks',
         'Deploy history with branch, merge or commit, time and full logs', 'Encrypted named environments with .env import',
         'Nginx sites with free Let\'s Encrypt SSL', 'Cloudflare DNS and Zero Trust tunnels', 'Docker container management',
-        'One-click MySQL, PostgreSQL, MongoDB, Redis, EMQX and Elasticsearch', 'Database users, grants and queries',
+        'One-click MySQL, PostgreSQL, MongoDB, Redis, EMQX, RabbitMQ and Elasticsearch', 'Database users, grants and queries',
         'GitHub Actions and GitLab runners', 'Teams, organisations and roles', 'Encrypted credentials and activity log',
       ],
       publisher: { '@id': `${url}/#org` },

@@ -215,7 +215,8 @@ export function beginAuthorization(kind, { name, userId = null, orgId = null } =
   const state = crypto.randomBytes(24).toString('base64url');
   const verifier = p.usesPkce ? crypto.randomBytes(48).toString('base64url') : null;
   // The state is tied to who started the sign-in, so a link finished by someone else is refused.
-  pending.set(state, { kind, name: (name || '').trim(), verifier, userId, orgId, createdAt: Date.now() });
+  // The alias becomes credentials.name (VARCHAR 190); empty → login@provider at the callback.
+  pending.set(state, { kind, name: String(name || '').trim().replace(/\s+/g, ' ').slice(0, 190), verifier, userId, orgId, createdAt: Date.now() });
 
   const url = new URL(`${c.webUrl.replace(/\/+$/, '')}${p.authorizePath}`);
   url.searchParams.set('client_id', c.clientId);

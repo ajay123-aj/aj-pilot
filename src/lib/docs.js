@@ -145,7 +145,7 @@ switched on as soon as your payment is confirmed. See <a href="/docs/plans-and-b
 <p>Open <b>Servers → + Add server</b>, enter its IP address and SSH login, and click <b>Save &amp; connect</b>.
 <a href="/docs/add-a-server">Add a server</a> explains every field.</p>
 <h2>3. Connect your accounts</h2>
-<p>In <b>Account management</b>, connect <b>GitHub or GitLab</b> (for your code) and <b>Cloudflare</b> (for your domains).
+<p>In <b>Accounts</b>, connect <b>GitHub or GitLab</b> (for your code) and <b>Cloudflare</b> (for your domains).
 Docker Hub is optional. See <a href="/docs/connect-github-gitlab">Connect GitHub or GitLab</a> and
 <a href="/docs/connect-cloudflare">Connect Cloudflare</a>.</p>
 <h2>4. Deploy an app</h2>
@@ -746,12 +746,12 @@ ${warn('The app works on the IP address but not on the domain? DNS can take a fe
     slug: 'one-click-installs',
     category: 'Docker & installs',
     title: 'One-click installs: Docker, databases and more',
-    summary: 'Install Docker, then MySQL, PostgreSQL, MongoDB, Redis, EMQX or Elasticsearch as containers.',
+    summary: 'Install Docker, then MySQL, PostgreSQL, MongoDB, Redis, EMQX, RabbitMQ or Elasticsearch as containers.',
     body: `
 <ol class="doc-steps">
   <li>Open <b>Installations</b>.</li>
   <li>Install <b>Docker Engine</b> (and <b>Docker Compose</b>) on the server first — everything else runs on it.</li>
-  <li>Then install what you need: <b>MySQL</b>, <b>PostgreSQL</b>, <b>MongoDB</b>, <b>Redis</b>, <b>EMQX</b> or <b>Elasticsearch</b>.
+  <li>Then install what you need: <b>MySQL</b>, <b>PostgreSQL</b>, <b>MongoDB</b>, <b>Redis</b>, <b>EMQX</b>, <b>RabbitMQ</b> or <b>Elasticsearch</b>.
     Choose the server, the port and a password where asked.</li>
 </ol>
 <p>Each one runs as a container with a named volume, so its data survives upgrades and restarts. You can
@@ -828,7 +828,7 @@ ${warn('Queries run against your real data — double-check anything that change
     summary: 'Give AJ Pilot access to your repositories to deploy them.',
     body: `
 <ol class="doc-steps">
-  <li>Open <b>Account management</b> and click <b>+ Add git account</b>.</li>
+  <li>Open <b>Accounts</b> and click <b>+ Add git account</b>.</li>
   <li>Choose <b>GitHub</b>, <b>GitLab</b> or <b>Bitbucket</b>. Your company runs its own GitHub Enterprise or GitLab?
     Choose it and enter its address.</li>
   <li>Sign in in the window that opens and approve access. (Or paste a personal access token instead.)</li>
@@ -845,7 +845,7 @@ ${tip('A personal access token needs read access to your repositories (<code>rep
     summary: 'Create the Cloudflare API token AJ Pilot needs for DNS, SSL and tunnels.',
     body: `
 <ol class="doc-steps">
-  <li>Open <b>Account management</b> and click <b>+ Connect Cloudflare</b>.</li>
+  <li>Open <b>Accounts</b> and click <b>+ Connect Cloudflare</b>.</li>
   <li>Click <b>Sign in with Cloudflare ↗</b>. The token page opens with the right settings filled in.</li>
   <li>Check the permissions, create the token and copy it.</li>
   <li>Paste it back into AJ Pilot and click <b>Connect</b>.</li>
@@ -866,7 +866,7 @@ your Zero Trust tunnels.</p>`,
     summary: 'Browse your Docker Hub repositories and use private images.',
     body: `
 <ol class="doc-steps">
-  <li>Open <b>Account management</b> and click <b>+ Connect Docker Hub</b>.</li>
+  <li>Open <b>Accounts</b> and click <b>+ Connect Docker Hub</b>.</li>
   <li>Click <b>Sign in with Docker Hub ↗</b> and create an access token with <b>Read, Write, Delete</b> permissions.</li>
   <li>Paste your Docker Hub username and the token, then click <b>Connect</b>.</li>
 </ol>
@@ -879,7 +879,7 @@ your Zero Trust tunnels.</p>`,
     summary: 'Install a self-hosted runner on your server in two minutes.',
     body: `
 <ol class="doc-steps">
-  <li>Open your git account in <b>Account management</b>.</li>
+  <li>Open your git account in <b>Accounts</b>.</li>
   <li>Click <b>+ Add runner</b>, choose the repository or organisation and the server.</li>
   <li>AJ Pilot registers the runner, installs it and keeps it running under systemd.</li>
 </ol>

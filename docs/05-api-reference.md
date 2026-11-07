@@ -313,7 +313,7 @@ Source: [src/routes/runners.js](../src/routes/runners.js)
 | `POST` | `/api/runners/:id/action` | create | Start, stop or restart the runner's systemd service on its server |
 | `DELETE` | `/api/runners/:id` | delete | Unregister the runner with the provider, take it off the server, and forget it here |
 
-### Git, Docker Hub, Cloudflare, MySQL accounts — `/api/credentials` (45)
+### Git, Docker Hub, Cloudflare, MySQL accounts — `/api/credentials` (46)
 
 Source: [src/routes/credentials.js](../src/routes/credentials.js)
 
@@ -323,6 +323,7 @@ Source: [src/routes/credentials.js](../src/routes/credentials.js)
 | `GET` | `/api/credentials/:id` | view |  |
 | `POST` | `/api/credentials` | create |  |
 | `PUT` | `/api/credentials/:id` | edit |  |
+| `PUT` | `/api/credentials/:id/name` | edit | Rename (the alias shown on cards and pickers). Body `{ "name": "Work GitHub" }`, 1–190 characters after trimming. Changes **only** `name`: token, `extra` (account details, OAuth refresh token, zones) and status are untouched. `400` empty or too long, `404` not in this organisation, `409` another credential of the same provider already has that name. Response: the public credential. Logged as `renamed` in the activity log |
 | `DELETE` | `/api/credentials/:id` | delete |  |
 | `POST` | `/api/credentials/:id/verify` | view |  |
 | `POST` | `/api/credentials/test-mysql` | view | Test MySQL details before saving them |

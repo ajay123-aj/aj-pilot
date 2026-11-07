@@ -86,7 +86,7 @@ This document lists what each module must do. The IDs (`FR-xx`) can be reference
 
 | ID | Requirement |
 |----|-------------|
-| FR-I1 | The catalog has Docker, Docker Compose and Nginx (installed on the host; Nginx needs no Docker) and MySQL, PostgreSQL, MongoDB, Redis, EMQX and Elasticsearch (as containers). |
+| FR-I1 | The catalog has Docker, Docker Compose and Nginx (installed on the host; Nginx needs no Docker) and MySQL, PostgreSQL, MongoDB, Redis, EMQX, RabbitMQ and Elasticsearch (as containers). RabbitMQ publishes AMQP plus its management UI on a second port, needs a password, and is install-only (no connection under Databases). |
 | FR-I2 | The user chooses the port, version, network and credentials. Ports can be changed later. Passwords are encrypted at rest. |
 | FR-I1a | Each catalog entry lists what must already be on the server (Docker for containers and Compose, Nginx for the log analyzer). The install form checks the chosen server first and, when something is missing, warns and offers to install it there first; the API refuses the install too. |
 | FR-I3 | Removing an installation keeps its data volume unless the user explicitly asks to delete it. |
@@ -189,9 +189,17 @@ sequenceDiagram
 1. **Add server** (SSH credentials), then the panel collects the system profile.
 2. **Install Docker** from Installations.
 3. **Connect a git account** (OAuth).
-4. **+ Custom service**: pick the repo and branch (the branch list has a search box), review the detected settings, then **Build & deploy**.
-5. **Add a domain**: Cloudflare DNS + nginx + Let's Encrypt run automatically — or, without Cloudflare, direct nginx with optional SSL after the customer points the A record.
+4. **+ Custom service**: pick the git account, repo and branch (the git account, repository and branch dropdowns each have a search box inside that filters the list; the value changes only when an entry is picked, by click or arrow keys + Enter; git accounts show the account name with the login and provider in small text; repositories show the repository name with the owning account in small text and a *private* tag; the search matches either line), review the detected settings, then **Build & deploy**. While the project folders are scanned and while the repository is checked, the dialog shows a spinner, an indeterminate progress bar and a running elapsed-time counter; the detected-settings banner ends with how long detection took (*Detected in 2.4 s*), and a refusal or error reports the time as well.
+5. **Add a domain**: Cloudflare DNS + nginx + Let's Encrypt run automatically — or, without Cloudflare, direct nginx with optional SSL after the customer points the A record. On the deploy form the choice is two-step: **Cloudflare** or **Direct** first; only Cloudflare then shows the account, the **DNS / Zero Trust** choice, and (for Zero Trust) the tunnel. Without a connected Cloudflare account only Direct is offered.
 6. Optionally **turn on auto deploy** for the branch.
+
+### 3.2a Name and rename an account
+
+The sidebar entry is **Accounts** (git, Cloudflare and Docker Hub, one tab each).
+
+1. Every way of adding an account asks for an optional **Alias name**: git browser sign-in and token, Cloudflare browser sign-in and token, and Docker Hub. Left empty, the default is `login@provider` for git, the Cloudflare email for Cloudflare, and the Docker ID for Docker Hub.
+2. Each account card has a **Rename** (pencil) button. It asks for the new name, prefilled with the current one, and saves it with `PUT /api/credentials/:id/name`. Needs `edit`.
+3. The name is only a label. Apps, domains and registries refer to the account by id, so nothing that uses it breaks. Names are unique per provider within an organisation, so a taken name is refused with a clear message.
 
 ### 3.3 Run a command on a server
 

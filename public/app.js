@@ -23,11 +23,87 @@ function maskSecretInputs(root = document) {
     el.setAttribute('data-lpignore', 'true');
     el.setAttribute('data-1p-ignore', '');
   }
+  // Every secret box, masked or a real password field, gets its eye.
+  const secrets = root.matches?.(SECRET_INPUT) ? [root] : $$(SECRET_INPUT, root);
+  for (const el of secrets) addEye(el);
 }
 
-/** Show or hide what is in a masked box. */
-const isShown = (el) => !el.classList.contains('masked');
-const setShown = (el, show) => el.classList.toggle('masked', !show);
+/*
+ * The eye at the right end of every secret box. A sign-in password is a real
+ * type=password field, so the eye flips its type; everything else is a masked
+ * text box, so the eye flips the mask. A box that already has its own
+ * .pw-toggle (the server form's, which fetches the stored value) keeps it,
+ * drawn as the same eye.
+ */
+const SECRET_INPUT = 'input.masked, input[type=password], input[data-pw-real]';
+const EYE_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_SHUT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.16 3.19M6.6 6.6A17.4 17.4 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="m2 2 20 20"/></svg>';
+
+/** Draw a toggle as "show" (eye) or "hide" (eye crossed out). */
+function setEye(btn, shown) {
+  if (!btn) return;
+  btn.innerHTML = shown ? EYE_SHUT : EYE_OPEN;
+  btn.setAttribute('aria-label', shown ? 'Hide' : 'Show');
+  btn.title = shown ? 'Hide' : 'Show';
+  btn.setAttribute('aria-pressed', String(shown));
+}
+const eyeOf = (el) => (el.parentElement?.classList.contains('pw-field') ? $(':scope > .pw-toggle', el.parentElement) : null);
+
+function addEye(el) {
+  if (el.dataset.eye || el.type === 'hidden') return;
+  el.dataset.eye = '1';
+  let wrap = el.parentElement;
+  if (!wrap?.classList.contains('pw-field')) {
+    wrap = document.createElement('span');
+    wrap.className = 'pw-field';
+    el.replaceWith(wrap);
+    wrap.append(el);
+  }
+  let btn = $(':scope > .pw-toggle', wrap);
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pw-toggle';
+    btn.dataset.pwEye = '';
+    wrap.append(btn);
+  }
+  setEye(btn, isShown(el));
+}
+
+/** Show or hide what is in a secret box; its eye follows. */
+const isShown = (el) => {
+  if (el.type === 'password') return false;
+  if (el.dataset.pwReal !== undefined) return el.type === 'text';
+  return !el.classList.contains('masked');
+};
+function setShown(el, show) {
+  if (!el) return;
+  if (el.type === 'password' || el.dataset.pwReal !== undefined) {
+    el.dataset.pwReal = '';
+    el.type = show ? 'text' : 'password';
+  } else {
+    el.classList.toggle('masked', !show);
+  }
+  setEye(eyeOf(el), show);
+}
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-pw-eye]');
+  if (!btn) return;
+  const input = $(':scope > input', btn.parentElement);
+  if (!input) return;
+  setShown(input, !isShown(input));
+  input.focus({ preventScroll: true });
+});
+// A cleared form starts hidden again; a sign-in password goes back to a real
+// password field before it is sent, so password managers still see one.
+document.addEventListener('reset', (e) => {
+  // data-eye, not SECRET_INPUT: a revealed masked box has lost its .masked class.
+  for (const el of $$('input[data-eye]', e.target)) if (isShown(el)) setShown(el, false);
+}, true);
+document.addEventListener('submit', (e) => {
+  for (const el of $$('input[data-pw-real]', e.target)) if (el.type === 'text') setShown(el, false);
+}, true);
 
 maskSecretInputs();
 new MutationObserver((records) => {
@@ -116,6 +192,30 @@ function busy(btn, on, label) {
     btn.innerHTML = btn.dataset.label || btn.innerHTML;
     btn.disabled = false;
   }
+}
+
+/** Seconds as "2.4 s" under a minute, "1:05" past it. */
+function fmtTook(sec) {
+  return sec < 60 ? `${sec.toFixed(1)} s` : `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+}
+
+/*
+ * For a request that sends no progress of its own: draws a spinner, the
+ * text, a running m:ss clock and an indeterminate bar inside `el`.
+ * Returns stop(), which halts the clock and gives the seconds it took.
+ */
+function startTimedProgress(el, text) {
+  const t0 = performance.now();
+  el.innerHTML = `<span class="spinner"></span>${esc(text)} <b class="timed-clock">0:00</b>
+    <span class="meter indeterminate timed-meter"><span></span></span>`;
+  el.classList.remove('hidden');
+  const clock = el.querySelector('.timed-clock');
+  const elapsed = () => (performance.now() - t0) / 1000;
+  const tick = setInterval(() => {
+    const s = Math.floor(elapsed());
+    clock.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }, 200);
+  return () => { clearInterval(tick); return elapsed(); };
 }
 
 /* ------------------------------------------------------------ dialogs */
@@ -984,15 +1084,7 @@ signupForm.password.addEventListener('input', (e) => {
   meter.dataset.score = e.target.value ? String(score) : '';
   $('#signup-pw-hint').textContent = e.target.value ? PW_WORDS[Math.max(1, score)] : PW_WORDS[0];
 });
-signupForm.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-pw-toggle]');
-  if (!t) return;
-  const show = signupForm.password.type === 'password';
-  signupForm.password.type = show ? 'text' : 'password';
-  signupForm.confirm.type = show ? 'text' : 'password';
-  t.textContent = show ? 'Hide' : 'Show';
-  t.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-});
+// Password and Confirm each have their own eye (addEye, at the top of this file).
 
 /* the plan picker: the same public plans as the pricing section */
 
@@ -4671,10 +4763,8 @@ let storedSecrets = null;
 
 function hideSecrets() {
   storedSecrets = null;
-  $$('[data-secret]', serverForm).forEach((b) => {
-    setShown(serverForm[b.dataset.secret], false);
-    b.textContent = 'Show';
-  });
+  // setShown redraws each box's eye as well.
+  $$('[data-secret]', serverForm).forEach((b) => setShown(serverForm[b.dataset.secret], false));
 }
 
 serverForm.addEventListener('click', async (e) => {
@@ -4684,7 +4774,6 @@ serverForm.addEventListener('click', async (e) => {
   const input = serverForm[btn.dataset.secret];
   if (isShown(input)) {
     setShown(input, false);
-    btn.textContent = 'Show';
     return;
   }
   if (editingServerId && !input.value) {
@@ -4698,7 +4787,6 @@ serverForm.addEventListener('click', async (e) => {
     }
   }
   setShown(input, true);
-  btn.textContent = 'Hide';
 });
 
 serverForm.auth_type.addEventListener('change', (e) => {
@@ -4834,8 +4922,10 @@ serverForm.addEventListener('submit', async (e) => {
  * outcome back to this window and closes itself.
  */
 function connectWithOauth(kind, label) {
+  // The optional alias from the wizard's first step; empty → login@provider on the server.
+  const alias = $('#git-alias').value.trim();
   const popup = window.open(
-    `/api/git/oauth/start?kind=${encodeURIComponent(kind)}`,
+    `/api/git/oauth/start?kind=${encodeURIComponent(kind)}${alias ? `&name=${encodeURIComponent(alias)}` : ''}`,
     'auto-deploy-oauth',
     'width=760,height=780,menubar=no,toolbar=no'
   );
@@ -4900,7 +4990,11 @@ function gitStep(step) {
   $('#git-modal-close-row').classList.toggle('hidden', step !== 'provider');
 }
 
+// The alias box sits in its own form only for the styling; Enter must not submit it.
+$('#git-alias-form').addEventListener('submit', (e) => e.preventDefault());
+
 async function openGitWizard() {
+  $('#git-alias').value = '';
   setGitMode(gitMode);
   gitStep('provider');
   $('#git-setup-msg').classList.add('hidden');
@@ -5007,7 +5101,9 @@ function openGitManual(kind) {
   $('#gm-msg').classList.add('hidden');
   $('#gm-title').textContent = `Connect ${gitLabel(gmKind)} with a token`;
   $('#gm-icon').innerHTML = $(`#git-step-provider [data-pick="${gmKind}"] svg`)?.outerHTML || '';
-  gm.name.placeholder = `my-${gmKind}`;
+  gm.name.placeholder = `e.g. Work ${gitLabel(gmKind)}`;
+  // The alias typed on the first step carries over; it can still be changed here.
+  gm.name.value = $('#git-alias').value.trim();
   gmRefresh();
   gitStep('manual');
   gm.name.focus();
@@ -5179,6 +5275,95 @@ $('#btn-reopen-popup').addEventListener('click', () => {
   if (chosenProvider) connectWithOauth(chosenProvider.kind, chosenProvider.label);
 });
 
+/* ------------------------------------------ Account cards (all three tabs) */
+
+// Generic marks for the two providers that have no logo elsewhere in the page.
+const ACCOUNT_ICONS = {
+  cloudflare: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H7a5 5 0 1 1 1.1-9.88A6 6 0 0 1 19.6 11 4 4 0 0 1 17.5 19Z"/></svg>',
+  dockerhub: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 8-9-5-9 5 9 5 9-5Z"/><path d="m3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>',
+};
+/** A provider's mark: the git logos are borrowed from the "Add git account" picker. */
+function accountIcon(kind) {
+  return ACCOUNT_ICONS[kind] || $(`#git-step-provider [data-pick="${kind}"] svg`)?.outerHTML || ACCOUNT_ICONS.dockerhub;
+}
+const ACCOUNT_STATUS = { valid: ['ok', 'Connected'], invalid: ['err', 'Token rejected'] };
+/** "api.github.com" from an API URL, for the small print. */
+const hostOf = (url) => { try { return new URL(url).host; } catch { return ''; } };
+/** Chips for a list, the first `max` of them and "+N more". */
+const chipList = (items, max = 6) => (items.length
+  ? items.slice(0, max).map((x) => `<span class="chip">${esc(x)}</span>`).join(' ')
+    + (items.length > max ? ` <span class="muted small">+${items.length - max} more</span>` : '')
+  : '<span class="muted small">none</span>');
+
+/**
+ * One account card. `stats` are three quick facts as tiles ({ label, value,
+ * tone }); `rows` are [label, html] lines under them; `actions` is the
+ * buttons' HTML, the first being the main one.
+ */
+function accountCard({ id, kind, avatar, name, sub, status, stats, rows, error, checkedAt, actions, danger }) {
+  const [tone, word] = ACCOUNT_STATUS[status] || ['', 'Not checked yet'];
+  const mark = avatar
+    ? `<span class="acct-avatar"><img src="${esc(avatar)}" alt="" width="44" height="44" /><span class="acct-badge">${accountIcon(kind)}</span></span>`
+    : `<span class="acct-icon">${accountIcon(kind)}</span>`;
+  return `
+  <div class="card acct-card acct-${esc(kind)}">
+    <div class="acct-head">
+      ${mark}
+      <div class="acct-ident">
+        <h3 title="${esc(name)}">${esc(name)}</h3>
+        ${sub && sub !== esc(name) ? `<div class="muted small acct-sub">${sub}</div>` : ''}
+      </div>
+      <div class="acct-state">
+        <span class="srv-pill ${tone}"><i aria-hidden="true"></i>${word}</span>
+        <span class="muted small">${checkedAt ? `Checked ${esc(agoWords(checkedAt))}` : 'Never checked'}</span>
+      </div>
+    </div>
+    <div class="acct-stats">
+      ${stats.map((s) => `<div class="acct-stat${s.tone ? ` ${s.tone}` : ''}"><span>${esc(s.label)}</span><b>${s.value}</b></div>`).join('')}
+    </div>
+    <dl class="acct-rows">
+      ${rows.map(([dt, dd]) => `<dt>${esc(dt)}</dt><dd>${dd}</dd>`).join('')}
+    </dl>
+    ${error ? `<div class="msg err acct-error">${esc(error)}</div>` : ''}
+    <div class="card-actions acct-foot">
+      <div class="acct-buttons">${actions}</div>
+      <div class="acct-tools">
+        ${ifCan('edit', `<button class="btn tiny acct-tool" data-acct-rename data-id="${esc(id)}" data-name="${esc(name)}" title="Rename" aria-label="Rename ${esc(name)}">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`)}
+        ${danger || ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+/*
+ * Rename, on every account card (git, Cloudflare, Docker Hub). Only the name
+ * changes — PUT /credentials/:id/name — so the token and stored account stay.
+ */
+$('#view-accounts').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-acct-rename]');
+  if (!btn) return;
+  const current = btn.dataset.name;
+  const typed = await askPrompt(
+    'Rename this account\nOnly the name shown in AJ Pilot changes — the token and everything using the account keep working.',
+    current,
+    { ok: 'Rename', placeholder: 'e.g. Work GitHub' }
+  );
+  const name = typed?.trim();
+  if (!name || name === current) return;
+  try {
+    await api(`/credentials/${btn.dataset.id}/name`, { method: 'PUT', body: { name } });
+    toast(`Renamed to "${name}"`);
+    loadAccounts();
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+});
+
+/** The card's remove button: a bin icon on the right, its word kept as the tooltip and label. */
+const acctDanger = (attrs, label) => `<button class="btn tiny danger acct-remove" ${attrs} title="${esc(label)}" aria-label="${esc(label)}">
+  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg></button>`;
+
 /* -------------------------------------------------- Git accounts: list */
 
 async function loadGitList() {
@@ -5192,35 +5377,31 @@ async function loadGitList() {
     }
     box.innerHTML = list.map((c) => {
       const a = c.extra.account || {};
-      return `
-      <div class="card">
-        <div class="card-head">
-          <div style="display:flex;gap:10px;align-items:center">
-            ${a.avatarUrl ? `<img src="${esc(a.avatarUrl)}" alt="" width="38" height="38" style="border-radius:50%;border:1px solid var(--line)">` : ''}
-            <div>
-              <h3>${esc(c.name)}</h3>
-              <div class="muted small">${a.login ? `${esc(a.login)}${a.name ? ` · ${esc(a.name)}` : ''}` : esc(c.username || 'not authenticated')}</div>
-            </div>
-          </div>
-          <span class="badge ${c.status === 'valid' ? 'ok' : c.status === 'invalid' ? 'err' : ''}">${esc(c.status)}</span>
-        </div>
-        <dl class="kv">
-          <dt>Hosting</dt><dd>${esc(gitLabel(c.extra.kind))} <span class="muted small">${esc(c.extra.apiUrl || '')}</span></dd>
-          <dt>Connected by</dt><dd>${c.extra.auth === 'oauth'
-            ? '<span class="badge ok">browser sign-in</span>' + (c.extra.hasRefreshToken ? ' <span class="muted small">auto-renewing</span>' : '')
-            : '<span class="badge">pasted token</span>'}</dd>
-          <dt>Token</dt><dd><code>${esc(c.secretHint)}</code>${a.tokenStyle ? ` <span class="muted small">${esc(a.tokenStyle)}</span>` : ''}
-            ${c.extra.expiresAt ? `<div class="muted small">expires ${esc(String(c.extra.expiresAt).replace('T', ' ').slice(0, 16))}</div>` : ''}</dd>
-          <dt>Scopes</dt><dd>${a.scopes?.length ? a.scopes.map((s) => `<span class="chip">${esc(s)}</span>`).join(' ') : '<span class="muted small">none reported</span>'}</dd>
-          <dt>Authenticated</dt><dd>${val(c.verified_at)}</dd>
-        </dl>
-        ${c.last_error ? `<div class="msg err" style="margin-top:10px">${esc(c.last_error)}</div>` : ''}
-        <div class="card-actions">
-          <button class="btn tiny" data-git-action="open" data-id="${c.id}">Repositories</button>
-          <button class="btn tiny" data-git-action="reauth" data-id="${c.id}">Re-authenticate</button>
-          ${ifCan('delete', `<button class="btn tiny danger" data-git-action="delete" data-id="${c.id}">Disconnect</button>`)}
-        </div>
-      </div>`;
+      const oauth = c.extra.auth === 'oauth';
+      const scopes = a.scopes || [];
+      return accountCard({
+        id: c.id,
+        kind: c.extra.kind || 'github',
+        avatar: a.avatarUrl,
+        name: c.name,
+        sub: a.login ? `${esc(a.login)}${a.name ? ` · ${esc(a.name)}` : ''}` : esc(c.username || 'not authenticated'),
+        status: c.status,
+        stats: [
+          { label: 'Hosting', value: `${esc(gitLabel(c.extra.kind))}<small>${esc(hostOf(c.extra.apiUrl))}</small>` },
+          { label: 'Sign-in', value: `${oauth ? 'Browser' : 'Token'}<small>${oauth ? (c.extra.hasRefreshToken ? 'auto-renewing' : 'OAuth') : 'pasted'}</small>`, tone: oauth ? 'ok' : '' },
+          { label: 'Scopes', value: `${scopes.length || '—'}<small>${scopes.length ? 'granted' : 'none reported'}</small>` },
+        ],
+        rows: [
+          ['Token', `<code>${esc(c.secretHint)}</code>${a.tokenStyle ? ` <span class="muted small">${esc(a.tokenStyle)}</span>` : ''}
+            ${c.extra.expiresAt ? `<div class="muted small">expires ${esc(String(c.extra.expiresAt).replace('T', ' ').slice(0, 16))}</div>` : ''}`],
+          ...(scopes.length ? [['Scopes', chipList(scopes)]] : []),
+        ],
+        error: c.last_error,
+        checkedAt: c.verified_at,
+        actions: `<button class="btn tiny primary" data-git-action="open" data-id="${c.id}">Repositories</button>
+          <button class="btn tiny" data-git-action="reauth" data-id="${c.id}">Re-authenticate</button>`,
+        danger: ifCan('delete', acctDanger(`data-git-action="delete" data-id="${c.id}"`, 'Disconnect')),
+      });
     }).join('');
   } catch (err) {
     box.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
@@ -7787,7 +7968,7 @@ $('#form-query').addEventListener('submit', async (e) => {
   busy(btn, false);
 });
 
-/* ------------------------------------------------ account management */
+/* ------------------------------------------------ accounts */
 
 /**
  * One page for every outside account the panel signs in with. Each provider
@@ -7803,7 +7984,7 @@ let accountsTab = 'git';
 function openAccounts(tab = accountsTab) {
   accountsTab = tab;
   show('accounts');
-  setHeading('Account management');
+  setHeading('Accounts');
   loadAccounts();
 }
 
@@ -7991,30 +8172,29 @@ async function loadCloudflareList() {
     const a = c.extra.account || {};
     const accounts = a.accounts || [];
     const zones = a.zones || [];
-    return `
-    <div class="card">
-      <div class="card-head">
-        <div>
-          <h3>${esc(c.name)}</h3>
-          <div class="muted small">${a.email ? `${esc(a.email)}${a.name ? ` · ${esc(a.name)}` : ''}` : esc(accounts.map((x) => x.name).join(', ') || 'not read yet')}</div>
-        </div>
-        <span class="badge ${c.status === 'valid' ? 'ok' : c.status === 'invalid' ? 'err' : ''}">${esc(c.status)}</span>
-      </div>
-      <dl class="kv">
-        <dt>Accounts</dt><dd>${accounts.length ? accounts.map((x) => `<span class="chip">${esc(x.name)}</span>`).join(' ') : '<span class="muted small">none visible</span>'}</dd>
-        <dt>Zones</dt><dd>${zones.length ? `${zones.length} <span class="muted small">${esc(zones.slice(0, 4).map((z) => z.name).join(', '))}${zones.length > 4 ? '…' : ''}</span>` : '<span class="muted small">none visible</span>'}</dd>
-        <dt>Token</dt><dd><code>${esc(c.secretHint)}</code> ${a.tokenStatus ? `<span class="badge ${a.tokenStatus === 'active' ? 'ok' : 'warn'}">${esc(a.tokenStatus)}</span>` : ''}
-          ${a.expiresOn ? `<div class="muted small">expires ${esc(String(a.expiresOn).replace('T', ' ').slice(0, 16))}</div>` : ''}</dd>
-        <dt>Checked</dt><dd>${val(c.verified_at)}</dd>
-      </dl>
-      ${c.last_error ? `<div class="msg err" style="margin-top:10px">${esc(c.last_error)}</div>` : ''}
-      <div class="card-actions">
-        <button class="btn tiny" data-cf-action="open" data-id="${c.id}">Zones &amp; DNS</button>
+    return accountCard({
+      id: c.id,
+      kind: 'cloudflare',
+      name: c.name,
+      sub: a.email ? `${esc(a.email)}${a.name ? ` · ${esc(a.name)}` : ''}` : esc(accounts.map((x) => x.name).join(', ') || 'not read yet'),
+      status: c.status,
+      stats: [
+        { label: 'Accounts', value: `${accounts.length}<small>${accounts.length === 1 ? 'account' : 'accounts'}</small>` },
+        { label: 'Domains', value: `${zones.length}<small>${zones.length === 1 ? 'zone' : 'zones'}</small>` },
+        { label: 'Token', value: `${esc(a.tokenStatus || '—')}<small>${a.expiresOn ? `until ${esc(String(a.expiresOn).slice(0, 10))}` : 'no expiry'}</small>`, tone: a.tokenStatus ? (a.tokenStatus === 'active' ? 'ok' : 'warn') : '' },
+      ],
+      rows: [
+        ['Token', `<code>${esc(c.secretHint)}</code>`],
+        ['Domains', chipList(zones.map((z) => z.name), 4)],
+        ...(accounts.length > 1 ? [['Accounts', chipList(accounts.map((x) => x.name), 4)]] : []),
+      ],
+      error: c.last_error,
+      checkedAt: c.verified_at,
+      actions: `<button class="btn tiny primary" data-cf-action="open" data-id="${c.id}">Zones &amp; DNS</button>
         <button class="btn tiny" data-cf-action="zt" data-id="${c.id}">Zero Trust</button>
-        <button class="btn tiny" data-cf-action="refresh" data-id="${c.id}">Refresh details</button>
-        ${ifCan('delete', `<button class="btn tiny danger" data-cf-action="delete" data-id="${c.id}">Disconnect</button>`)}
-      </div>
-    </div>`;
+        <button class="btn tiny" data-cf-action="refresh" data-id="${c.id}">Refresh</button>`,
+      danger: ifCan('delete', acctDanger(`data-cf-action="delete" data-id="${c.id}"`, 'Disconnect')),
+    });
   }).join('');
 }
 
@@ -8049,7 +8229,7 @@ let currentCf = null;
 async function openCloudflare(id) {
   currentCfId = id;
   show('cf-detail');
-  setHeading('Account management');
+  setHeading('Accounts');
   $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === 'accounts'));
   $('#cf-body').innerHTML = skeleton('detail');
   try {
@@ -8916,7 +9096,7 @@ const CRED_HINTS = {
   elasticsearch: 'The elastic user (or another superuser) and its password, or both empty if security is off. Tick TLS for https://; a full https://host:port URL also works as the host.',
 };
 
-/** Docker Hub accounts, on their tab under Account management. */
+/** Docker Hub accounts, on their tab under Accounts. */
 async function loadCredentials() {
   const box = $('#cred-list');
   box.innerHTML = skeleton('accounts');
@@ -8930,34 +9110,33 @@ async function loadCredentials() {
     const repos = a.repositories || [];
     const access = a.access
       ? ['pull', a.access.push && 'push', a.access.delete && 'delete'].filter(Boolean).map((x) => `<span class="chip">${x}</span>`).join(' ')
-        + (a.access.push ? '' : ' <span class="badge warn">cannot push</span>')
-      : '—';
-    return `
-    <div class="card">
-      <div class="card-head">
-        <div>
-          <h3>${esc(c.name)}</h3>
-          <div class="muted small">${c.username ? `<a href="https://hub.docker.com/u/${esc(c.username)}" target="_blank" rel="noopener">${esc(c.username)}</a>` : ''}${a.fullName ? ` · ${esc(a.fullName)}` : ''}${a.email ? ` · ${esc(a.email)}` : ''}</div>
-        </div>
-        <span class="badge ${c.status === 'valid' ? 'ok' : c.status === 'invalid' ? 'err' : ''}">${esc(c.status)}</span>
-      </div>
-      <dl class="kv">
-        <dt>Token</dt><dd><code>${esc(c.secretHint)}</code>${a.tokenKind ? ` <span class="muted small">${esc(a.tokenKind)}</span>` : ''}</dd>
-        <dt>May</dt><dd>${access}</dd>
-        <dt>Repositories</dt><dd>${a.repositoryCount !== undefined && a.repositoryCount !== null
-          ? `${esc(a.repositoryCount)} <span class="muted small">${esc(repos.slice(0, 4).map((r) => r.name).join(', '))}${repos.length > 4 ? '…' : ''}</span>`
-          : '<span class="muted small">not read yet — press Verify</span>'}</dd>
-        ${a.organizations?.length ? `<dt>Organisations</dt><dd>${a.organizations.map((o) => `<span class="chip">${esc(o.name)}</span>`).join(' ')}</dd>` : ''}
-        <dt>Verified</dt><dd>${val(c.verified_at)}</dd>
-      </dl>
-      ${c.last_error ? `<div class="msg err" style="margin-top:10px">${esc(c.last_error)}</div>` : ''}
-      <div class="card-actions">
-        <button class="btn tiny" data-cred-action="open" data-id="${c.id}">Repositories</button>
+      : '<span class="muted small">not read yet — press Verify</span>';
+    const counted = a.repositoryCount !== undefined && a.repositoryCount !== null;
+    const orgs = a.organizations || [];
+    return accountCard({
+      id: c.id,
+      kind: 'dockerhub',
+      name: c.name,
+      sub: `${c.username ? `<a href="https://hub.docker.com/u/${esc(c.username)}" target="_blank" rel="noopener">${esc(c.username)}</a>` : ''}${a.fullName ? ` · ${esc(a.fullName)}` : ''}${a.email ? ` · ${esc(a.email)}` : ''}`,
+      status: c.status,
+      stats: [
+        { label: 'Repositories', value: `${counted ? esc(a.repositoryCount) : '—'}<small>${counted ? 'on Docker Hub' : 'not read yet'}</small>` },
+        { label: 'Access', value: a.access ? `${a.access.push ? 'Can push' : 'Pull only'}<small>${a.access.delete ? 'and delete' : '&nbsp;'}</small>` : '—<small>not read yet</small>', tone: a.access ? (a.access.push ? 'ok' : 'warn') : '' },
+        { label: 'Organisations', value: `${orgs.length}<small>${orgs.length === 1 ? 'organisation' : 'organisations'}</small>` },
+      ],
+      rows: [
+        ['Token', `<code>${esc(c.secretHint)}</code>${a.tokenKind ? ` <span class="muted small">${esc(a.tokenKind)}</span>` : ''}`],
+        ['May', access],
+        ...(repos.length ? [['Repositories', chipList(repos.map((r) => r.name), 4)]] : []),
+        ...(orgs.length ? [['Organisations', chipList(orgs.map((o) => o.name), 4)]] : []),
+      ],
+      error: c.last_error,
+      checkedAt: c.verified_at,
+      actions: `<button class="btn tiny primary" data-cred-action="open" data-id="${c.id}">Repositories</button>
         <button class="btn tiny" data-cred-action="verify" data-id="${c.id}">Verify</button>
-        ${ifCan('create', `<button class="btn tiny" data-cred-action="reconnect" data-id="${c.id}" data-user="${esc(c.username || '')}" data-name="${esc(c.name)}">Reconnect</button>`)}
-        ${ifCan('delete', `<button class="btn tiny danger" data-cred-action="delete" data-id="${c.id}">Delete</button>`)}
-      </div>
-    </div>`;
+        ${ifCan('create', `<button class="btn tiny" data-cred-action="reconnect" data-id="${c.id}" data-user="${esc(c.username || '')}" data-name="${esc(c.name)}">Reconnect</button>`)}`,
+      danger: ifCan('delete', acctDanger(`data-cred-action="delete" data-id="${c.id}"`, 'Delete')),
+    });
   }).join('');
 }
 
@@ -9090,7 +9269,7 @@ const hubCount = (n) => (n === null || n === undefined ? '—' : esc(Number(n).t
 async function openDockerHub(id, namespace) {
   currentDhId = id;
   show('dh-detail');
-  setHeading('Account management');
+  setHeading('Accounts');
   $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === 'accounts'));
   $('#dh-body').innerHTML = skeleton('detail', { label: 'Loading repositories…' });
   try {
@@ -10647,7 +10826,7 @@ async function openDomainAdd(id, name, reload) {
       <label data-tunnel-field style="display:none">Tunnel<select name="domain_tunnel"><option value="new">This app's tunnel, or a new one on this server</option></select></label>
       <label data-email-field>Email for the certificate <span class="muted small">(optional)</span><input name="domain_email" type="email" value="${esc(session.user?.email || '')}" /></label>
       <label class="check" style="margin-top:10px" data-proxied-field><input type="checkbox" name="domain_proxied" /> Then proxy it through Cloudflare (DNS only)</label>
-      ${clouds.length ? '' : '<p class="muted small" style="margin:8px 0 0">Domain on Cloudflare? Connect the account under Account management → Cloudflare to get the DNS and Zero Trust options too.</p>'}`,
+      ${clouds.length ? '' : '<p class="muted small" style="margin:8px 0 0">Domain on Cloudflare? Connect the account under Accounts → Cloudflare to get the DNS and Zero Trust options too.</p>'}`,
     submitLabel: 'Set up domain',
     onOpen(form) {
       const preview = form.querySelector('[data-domain-preview]');
@@ -11032,9 +11211,14 @@ async function openAppModal(presetServerId = null) {
   ]);
   fillDomainAccounts(clouds);
 
+  // The dropdown shows the account name large and "login · provider" small; the option text keeps
+  // all of it so the search matches any part.
   $('#app-account').innerHTML = accounts.length
-    ? accounts.map((a) => `<option value="${a.id}">${esc(a.name)}${a.extra?.account?.login ? ` — ${esc(a.extra.account.login)}` : ''}</option>`).join('')
-    : '<option value="">No git accounts — connect one first</option>';
+    ? accounts.map((a) => {
+      const sub = [a.extra?.account?.login, a.extra?.kind && gitLabel(a.extra.kind)].filter(Boolean).join(' · ');
+      return `<option value="${a.id}" data-title="${esc(a.name)}" data-sub="${esc(sub)}">${esc(a.name)}${sub ? ` — ${esc(sub)}` : ''}</option>`;
+    }).join('')
+    : '<option value="" disabled selected>No git accounts — connect one first</option>';
 
   // Only servers that are up: a deploy onto one that is offline or rebooting can only fail.
   const online = servers.filter((s) => s.status === 'online');
@@ -11075,7 +11259,9 @@ function fillDomainAccounts(clouds) {
   $('#app-domain-missing').classList.add('hidden');
   $('#app-domain-fields').classList.add('hidden');
   $$('#app-domain-fields [data-cf-mode]').forEach((l) => l.classList.toggle('hidden', !clouds.length));
+  $(`#form-app-deploy [name=domain_provider][value=${clouds.length ? 'cloudflare' : 'direct'}]`).checked = true;
   $(`#form-app-deploy [name=domain_mode][value=${clouds.length ? 'dns' : 'nginx'}]`).checked = true;
+  lastCloudflareMode = 'dns';
   $('#app-domain-host').value = '';
   $('#app-domain-ssl').checked = true;
   $('#app-domain-cred').innerHTML = clouds.map((c) => `<option value="${c.id}">${esc(c.name)}${c.username ? ` — ${esc(c.username)}` : ''}</option>`).join('');
@@ -11159,7 +11345,21 @@ function syncDomainFields() {
 
 $('#app-domain-on').addEventListener('change', syncDomainFields);
 $('#app-domain-ssl').addEventListener('change', syncDomainFields);
-$$('#form-app-deploy [name=domain_mode]').forEach((r) => r.addEventListener('change', syncDomainFields));
+$$('#form-app-deploy [name=domain_mode]').forEach((r) => r.addEventListener('change', () => {
+  if (r.value !== 'nginx') lastCloudflareMode = r.value;
+  syncDomainFields();
+}));
+
+/*
+ * Step one of the domain choice: Cloudflare or Direct. Direct means
+ * domain_mode=nginx; Cloudflare brings back the DNS / Zero Trust pick it had.
+ */
+let lastCloudflareMode = 'dns';
+$$('#form-app-deploy [name=domain_provider]').forEach((r) => r.addEventListener('change', () => {
+  const mode = r.value === 'direct' ? 'nginx' : lastCloudflareMode;
+  $(`#form-app-deploy [name=domain_mode][value=${mode}]`).checked = true;
+  syncDomainFields();
+}));
 $('#app-domain-cred').addEventListener('change', () => {
   updateDomainZones();
   $('#app-domain-tunnel').innerHTML = '<option value="new">Create a new tunnel on this server</option>';
@@ -11201,33 +11401,158 @@ $('#btn-app-add-hub').addEventListener('click', () => {
   openDockerHubModal();
 });
 
+/*
+ * A dropdown with a search box inside, built around a hidden <select> that
+ * sits in a .combo wrapper. The select stays the source of truth: code fills
+ * it as before (the button follows along), and a pick sets it and fires
+ * 'change', so existing listeners keep working. Disabled options are
+ * placeholders (Loading…, an error): shown on the button, never in the list.
+ */
+function searchCombo(select, { plural, empty }) {
+  const id = select.id;
+  const wrap = select.closest('.combo');
+  wrap.insertAdjacentHTML('beforeend', `
+    <button type="button" class="combo-btn" id="${id}-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="${id}-pop"><span class="combo-current"></span></button>
+    <div class="combo-pop hidden" id="${id}-pop">
+      <input type="search" placeholder="Search ${plural}…" autocomplete="off" spellcheck="false" aria-label="Search ${plural}" aria-controls="${id}-list" />
+      <div class="combo-list" id="${id}-list" role="listbox" aria-label="${plural}"></div>
+      <div class="combo-foot muted small"></div>
+    </div>`);
+  const btn = wrap.querySelector('.combo-btn');
+  const current = wrap.querySelector('.combo-current');
+  const pop = wrap.querySelector('.combo-pop');
+  const search = wrap.querySelector('input[type=search]');
+  const list = wrap.querySelector('.combo-list');
+  const foot = wrap.querySelector('.combo-foot');
+  let active = 0;
+  let shown = [];
+
+  const isOpen = () => !pop.classList.contains('hidden');
+  const choices = () => [...select.options].filter((o) => !o.disabled);
+  // An option may carry data-title / data-sub / data-tag for a two-line entry
+  // (name large, owner small); otherwise its text is shown as it is.
+  const label = (o) => (o.dataset.title
+    ? `<span class="combo-text"><span class="combo-title">${esc(o.dataset.title)}${o.dataset.tag ? ` <span class="combo-tag">${esc(o.dataset.tag)}</span>` : ''}</span>${o.dataset.sub ? `<span class="combo-sub">${esc(o.dataset.sub)}</span>` : ''}</span>`
+    : esc(o.textContent));
+
+  function drawList() {
+    const q = search.value.trim().toLowerCase();
+    const all = choices();
+    shown = all.filter((o) => o.textContent.toLowerCase().includes(q));
+    active = Math.min(Math.max(active, 0), Math.max(shown.length - 1, 0));
+    list.innerHTML = shown.length
+      ? shown.map((o, i) => `<div class="combo-item${i === active ? ' active' : ''}" role="option" id="${id}-opt-${i}" data-i="${i}"
+          aria-selected="${o.selected}">${o.selected ? '<span class="combo-tick">✓</span>' : ''}${label(o)}</div>`).join('')
+      : `<div class="combo-empty muted small">${all.length ? `No ${plural} match "${esc(search.value.trim())}"` : `No ${plural}`}</div>`;
+    search.setAttribute('aria-activedescendant', shown.length ? `${id}-opt-${active}` : '');
+    foot.textContent = shown.length === all.length ? `${all.length} ${plural}` : `${shown.length} of ${all.length} ${plural}`;
+    list.querySelector('.combo-item.active')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function refresh() {
+    const sel = select.selectedOptions[0];
+    current.innerHTML = sel ? label(sel) : esc(empty);
+    btn.title = sel?.textContent || '';
+    btn.disabled = !choices().length;
+    if (isOpen()) drawList();
+  }
+
+  function open() {
+    if (btn.disabled) return;
+    search.value = '';
+    active = Math.max(choices().indexOf(select.selectedOptions[0]), 0);
+    pop.classList.remove('hidden');
+    btn.setAttribute('aria-expanded', 'true');
+    drawList();
+    search.focus();
+  }
+
+  function close(refocus) {
+    if (!isOpen()) return;
+    pop.classList.add('hidden');
+    btn.setAttribute('aria-expanded', 'false');
+    if (refocus) btn.focus();
+  }
+
+  /** 'change' fires only when the value really changed. */
+  function pick(option) {
+    const changed = !option.selected;
+    option.selected = true;
+    close(true);
+    refresh();
+    if (changed) select.dispatchEvent(new Event('change'));
+  }
+
+  btn.addEventListener('click', () => (isOpen() ? close(true) : open()));
+  search.addEventListener('input', () => { active = 0; drawList(); });
+  search.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (shown.length) active = (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length;
+      drawList();
+    } else if (e.key === 'Enter') {
+      // Enter picks the highlighted entry rather than submitting the form.
+      e.preventDefault();
+      if (shown[active]) pick(shown[active]);
+    } else if (e.key === 'Escape') {
+      // Close the dropdown, not the whole dialog.
+      e.preventDefault();
+      e.stopPropagation();
+      close(true);
+    } else if (e.key === 'Tab') {
+      close(false);
+    }
+  });
+  // mousedown so the search box keeps focus while a row is clicked.
+  list.addEventListener('mousedown', (e) => {
+    const row = e.target.closest('.combo-item');
+    if (!row) return;
+    e.preventDefault();
+    pick(shown[Number(row.dataset.i)]);
+  });
+  document.addEventListener('mousedown', (e) => { if (!wrap.contains(e.target)) close(false); });
+  // Code refills the select with innerHTML; keep the button in step.
+  new MutationObserver(refresh).observe(select, { childList: true, subtree: true, attributes: true });
+  refresh();
+  return { refresh, close };
+}
+
+const accountCombo = searchCombo($('#app-account'), { plural: 'git accounts', empty: 'No git accounts — connect one first' });
+const repoCombo = searchCombo($('#app-repo'), { plural: 'repositories', empty: 'Pick a git account first' });
+const branchCombo = searchCombo($('#app-branch'), { plural: 'branches', empty: 'Pick a repository first' });
+
 async function loadAppRepos() {
   const select = $('#app-repo');
   const id = $('#app-account').value;
   if (!id) return;
-  select.innerHTML = '<option value="">Loading…</option>';
+  select.innerHTML = '<option value="" disabled selected>Loading…</option>';
   try {
     const r = await api(`/credentials/${id}/git/repositories`, { method: 'POST' });
+    // The dropdown shows the repository name large and its owner small; the option text keeps the
+    // full "owner/repo" so the search matches either.
+    const owner = (repo) => (repo.fullName.endsWith(`/${repo.name}`) ? repo.fullName.slice(0, -repo.name.length - 1) : repo.fullName.split('/').slice(0, -1).join('/'));
     select.innerHTML = r.repositories.length
       ? r.repositories.map((repo) =>
-        `<option value="${esc(repo.fullName)}" data-branch="${esc(repo.defaultBranch || '')}">${esc(repo.fullName)}${repo.private ? ' (private)' : ''}</option>`).join('')
-      : '<option value="">This account can see no repositories</option>';
+        `<option value="${esc(repo.fullName)}" data-branch="${esc(repo.defaultBranch || '')}"
+          data-title="${esc(repo.name || repo.fullName.split('/').pop())}" data-sub="${esc(owner(repo))}"${repo.private ? ' data-tag="private"' : ''}>${esc(repo.fullName)}${repo.private ? ' (private)' : ''}</option>`).join('')
+      : '<option value="" disabled selected>This account can see no repositories</option>';
     await loadAppBranches();
   } catch (err) {
-    select.innerHTML = `<option value="">${esc(err.message)}</option>`;
+    select.innerHTML = `<option value="" disabled selected>${esc(err.message)}</option>`;
+    await loadAppBranches();
   }
 }
 
-// Every branch of the chosen repository; the search box narrows the list to these.
+// Every branch of the chosen repository; the dropdown's search box narrows the list to these.
 let appBranches = [];
 
 async function loadAppBranches() {
   const repo = $('#app-repo').value;
   const fallback = $('#app-repo').selectedOptions[0]?.dataset.branch || '';
-  if (!repo) return;
-  $('#app-branch-search').value = '';
-  appBranches = [fallback];
+  branchCombo.close(false);
+  appBranches = repo ? [fallback] : [];
   renderAppBranches(fallback);
+  if (!repo) { loadAppFolders(); return; }
   try {
     const r = await api(`/credentials/${$('#app-account').value}/git/branches`, { method: 'POST', body: { repo } });
     appBranches = r.branches.map((b) => b.name);
@@ -11236,52 +11561,54 @@ async function loadAppBranches() {
   loadAppFolders();
 }
 
-/** The branches matching the search box; keeps `keep` selected while it still matches, else the first match. */
+/** Every branch into the hidden select; keeps `keep` selected if it exists, else the first. */
 function renderAppBranches(keep) {
-  const select = $('#app-branch');
-  const q = $('#app-branch-search').value.trim().toLowerCase();
-  const shown = appBranches.filter((b) => b.toLowerCase().includes(q));
-  const pick = shown.includes(keep) ? keep : shown[0];
-  select.innerHTML = shown.length
-    ? shown.map((b) => `<option value="${esc(b)}" ${b === pick ? 'selected' : ''}>${esc(b || 'default branch')}</option>`).join('')
-    : `<option value="">No branch matches "${esc(q)}"</option>`;
+  const pick = appBranches.includes(keep) ? keep : appBranches[0];
+  $('#app-branch').innerHTML = appBranches.map((b) =>
+    `<option value="${esc(b)}" ${b === pick ? 'selected' : ''}>${esc(b || 'default branch')}</option>`).join('');
 }
-
-$('#app-branch-search').addEventListener('input', () => {
-  const before = $('#app-branch').value;
-  renderAppBranches(before);
-  if ($('#app-branch').value !== before) loadAppFolders();
-});
-// Enter in the search box picks the match rather than submitting the form.
-$('#app-branch-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
 
 /**
  * The folders on the chosen branch that hold a project (a package.json), for
  * a repository with several apps in it. The root is the default.
  */
 let folderRequest = 0;
+let stopFolderProgress = null;
 async function loadAppFolders() {
   const select = $('#app-folder');
   const hint = $('#app-folder-hint');
   const repo = $('#app-repo').value;
   const branch = $('#app-branch').value;
   select.innerHTML = '<option value="">Repository root</option>';
-  if (!repo || !branch) return;
+  // A newer scan replaces an older one's clock.
+  if (stopFolderProgress) {
+    stopFolderProgress();
+    stopFolderProgress = null;
+    hint.textContent = 'Every folder with its own package.json on this branch is listed. Leave it on the root for a single-project repository.';
+  }
+  if (!repo || !branch) { folderRequest++; return; }
   const mine = ++folderRequest;
-  hint.textContent = 'Looking for projects on this branch…';
+  const stop = startTimedProgress(hint, 'Detecting the projects on this branch…');
+  stopFolderProgress = stop;
   try {
     const r = await api('/apps/folders', { method: 'POST', body: { credential_id: $('#app-account').value, repo, branch } });
     if (mine !== folderRequest) return;
+    const took = fmtTook(stop());
+    stopFolderProgress = null;
     const kind = (f) => [f.next && 'Next.js', f.angular && 'Angular', f.vite && 'Vite', f.dockerfile && 'Dockerfile'].filter(Boolean).join(', ');
     select.innerHTML = r.folders.map((f) => `<option value="${esc(f.path)}">${f.path ? `📁 ${esc(f.path)}` : 'Repository root'}${f.missing ? ' (no package.json)' : ''}${kind(f) ? ` — ${esc(kind(f))}` : ''}</option>`).join('');
     const projects = r.folders.filter((f) => !f.missing);
     // A repository whose only project sits in a folder: start on that folder.
     if (r.folders[0]?.missing && projects.length === 1) select.value = projects[0].path;
-    hint.textContent = projects.length > 1
+    hint.textContent = (projects.length > 1
       ? `${projects.length} projects on this branch — pick the one to deploy. Each one becomes its own service.`
-      : projects.length === 1 ? 'One project on this branch.' : 'No package.json found on this branch.';
+      : projects.length === 1 ? 'One project on this branch.' : 'No package.json found on this branch.')
+      + ` (detected in ${took})`;
   } catch (err) {
-    if (mine === folderRequest) hint.textContent = `Could not list the folders (${err.message}) — the repository root is used.`;
+    if (mine !== folderRequest) return;
+    const took = fmtTook(stop());
+    stopFolderProgress = null;
+    hint.textContent = `Could not list the folders (${err.message}, after ${took}) — the repository root is used.`;
   }
 }
 
@@ -11295,35 +11622,45 @@ $('#form-app-pick').addEventListener('submit', async (e) => {
   const btn = $('#btn-app-inspect');
   const msg = $('#app-pick-msg');
   const fd = new FormData(e.target);
-  // A search that matches nothing must not quietly fall back to the default branch.
-  if (!fd.get('branch') && $('#app-branch-search').value.trim()) {
-    formMsg(msg, 'No branch matches the search — clear it or pick a branch.', 'err');
+  accountCombo.close(false);
+  repoCombo.close(false);
+  branchCombo.close(false);
+  // The hidden selects cannot carry `required`, so the checks are here.
+  if (!fd.get('credential_id')) {
+    formMsg(msg, 'Connect a git account first.', 'err');
+    return;
+  }
+  if (!fd.get('repo')) {
+    formMsg(msg, 'Pick a repository first.', 'err');
     return;
   }
 
-  busy(btn, true, 'Checking…');
-  formMsg(msg, 'Reading package.json from the branch…', 'info');
+  busy(btn, true, 'Detecting…');
+  msg.className = 'msg info';
+  const stop = startTimedProgress(msg, 'Detecting the project technology — reading package.json from the branch…');
   try {
     const r = await api('/apps/inspect', {
       method: 'POST',
       body: { credential_id: fd.get('credential_id'), repo: fd.get('repo'), branch: fd.get('branch'), root_dir: fd.get('root_dir') || '' },
     });
+    const took = fmtTook(stop());
 
     if (!r.ok) {
       // Not a Node project — say so plainly and stay on this step.
-      formMsg(msg, r.reason || 'This repository cannot be deployed.', 'err');
+      formMsg(msg, `${r.reason || 'This repository cannot be deployed.'} (checked in ${took})`, 'err');
       busy(btn, false);
       return;
     }
 
     appInspection = r;
     fillDeployStep(r, fd);
+    $('#app-detected').insertAdjacentHTML('beforeend', `<div class="muted small" style="margin-top:4px">⏱ Detected in ${esc(took)}</div>`);
     msg.classList.add('hidden');
     appStep('deploy');
     prepareAppEnvPicker();
     prepareAutoDeployCard();
   } catch (err) {
-    formMsg(msg, err.message, 'err');
+    formMsg(msg, `${err.message} (after ${fmtTook(stop())})`, 'err');
   }
   busy(btn, false);
 });
@@ -15233,15 +15570,11 @@ $('#form-osuser').addEventListener('click', async (e) => {
   if (!b) return;
   const pw = $('#osuser-password');
   const pw2 = $('#osuser-password2');
-  if (b.dataset.osuPw === 'show') {
-    const show = !isShown(pw);
-    setShown(pw, show);
-    setShown(pw2, show);
-    b.textContent = show ? 'Hide' : 'Show';
-  } else {
+  // Each box has its own eye now; this is only the generator. Showing the
+  // new value goes through setShown, so both eyes follow.
+  {
     const v = strongPassword();
     pw.value = v; pw2.value = v; setShown(pw, true); setShown(pw2, true);
-    $('[data-osu-pw="show"]').textContent = 'Hide';
     try { await navigator.clipboard.writeText(v); $('#osuser-pw-strength').textContent = 'Generated and copied — keep it somewhere safe.'; } catch { $('#osuser-pw-strength').textContent = 'Generated — copy it somewhere safe.'; }
   }
 });

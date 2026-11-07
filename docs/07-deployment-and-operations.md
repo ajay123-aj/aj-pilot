@@ -146,7 +146,7 @@ Schema changes apply automatically on boot (new tables, columns and keys). Take 
 | Create or change plans and prices | Platform → Plans |
 | Activate a plan paid offline | Platform → Organisations → the organisation → record payment / activate |
 | Find a payment that did not activate | The organisation's billing page reconciles automatically; check `payment_orders.error` and the `[razorpay]` log lines |
-| Rotate a connector token | Servers → Connectors → new token (the old copy disconnects) |
+| Rotate a connector token | Connectors (sidebar) → new token (the old copy disconnects) |
 | A server says "host key changed" | Confirm the server was rebuilt, then reset its host key on the server page |
 
 ## 6. Troubleshooting

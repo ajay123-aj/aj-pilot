@@ -25,7 +25,9 @@ Everything in sections 1–3 was observed in the code. Section 4 is a recommenda
 | No SMS provider | OTPs are fixed or written to the log until one is integrated |
 | No email notifications for operations | No email for a server going offline, a failed deploy or a trial about to end |
 | Activity log has no filters, retention or export | Only the last 50 entries are shown |
-| No backups of managed databases | Installing MySQL/Postgres/Mongo/Redis/Elasticsearch does not schedule backups (no Elasticsearch snapshot repository is set up either) |
+| No backups of managed databases | Installing MySQL/Postgres/Mongo/Redis/Elasticsearch/RabbitMQ does not schedule backups (no Elasticsearch snapshot repository is set up either, and RabbitMQ definitions are not exported) |
+| Browser sign-in matches a git account by name | Re-connecting a git account through the browser updates the existing account only when the alias given matches its current name; after a **Rename**, signing in again with an empty alias adds a second account named `login@provider`. **Re-authenticate** on the card (token re-check) is unaffected. Matching on provider + login would fix it |
+| RabbitMQ is install-only | It is installed and run as a container with its management UI, but the panel has no RabbitMQ screen of its own (queues, users, vhosts are managed in RabbitMQ's management UI) and it is not added under Databases. A single node only — no clustering, no TLS listener |
 | Container backups are download-only | The container page's *Backup* archive has no restore button, no schedule and no remote storage; bind-mounted host folders are listed but not copied, and without *pause* a busy database's volume copy may be inconsistent. Restoring is by hand: untar each volume into a fresh volume, then `docker compose up -d` |
 | No rollback to a previous release | Redeploy builds the current branch head; there is no "deploy this earlier SHA" |
 | Terminal permission | Editors can open a shell, which is broader than "never delete". Needs a product decision |

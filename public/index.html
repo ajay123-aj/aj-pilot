@@ -211,7 +211,7 @@
         <div class="uc-top"><span class="uc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v6.5c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V5.5"/><path d="M4.5 12v6.5c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V12"/></svg></span><span class="uc-tag">One click each</span></div>
         <h3>Data &amp; services</h3>
         <p>Installed as containers with their data in volumes — and added under Databases to browse straight away.</p>
-        <ul class="st-techs"><li class="st-tech" style="--brand:#4479A1"><span class="tech-mark" aria-hidden="true">My</span><span><b>MySQL</b><small>Database</small></span></li><li class="st-tech" style="--brand:#4169E1"><span class="tech-mark" aria-hidden="true">Pg</span><span><b>PostgreSQL</b><small>Database</small></span></li><li class="st-tech" style="--brand:#47A248"><span class="tech-mark" aria-hidden="true">M</span><span><b>MongoDB</b><small>Database</small></span></li><li class="st-tech" style="--brand:#DC382D"><span class="tech-mark" aria-hidden="true">R</span><span><b>Redis</b><small>Cache</small></span></li><li class="st-tech" style="--brand:#00A9A5"><span class="tech-mark" aria-hidden="true">Es</span><span><b>Elasticsearch</b><small>Search</small></span></li><li class="st-tech" style="--brand:#7B61FF"><span class="tech-mark" aria-hidden="true">Mq</span><span><b>EMQX</b><small>MQTT broker</small></span></li></ul>
+        <ul class="st-techs"><li class="st-tech" style="--brand:#4479A1"><span class="tech-mark" aria-hidden="true">My</span><span><b>MySQL</b><small>Database</small></span></li><li class="st-tech" style="--brand:#4169E1"><span class="tech-mark" aria-hidden="true">Pg</span><span><b>PostgreSQL</b><small>Database</small></span></li><li class="st-tech" style="--brand:#47A248"><span class="tech-mark" aria-hidden="true">M</span><span><b>MongoDB</b><small>Database</small></span></li><li class="st-tech" style="--brand:#DC382D"><span class="tech-mark" aria-hidden="true">R</span><span><b>Redis</b><small>Cache</small></span></li><li class="st-tech" style="--brand:#00A9A5"><span class="tech-mark" aria-hidden="true">Es</span><span><b>Elasticsearch</b><small>Search</small></span></li><li class="st-tech" style="--brand:#7B61FF"><span class="tech-mark" aria-hidden="true">Mq</span><span><b>EMQX</b><small>MQTT broker</small></span></li><li class="st-tech" style="--brand:#FF6600"><span class="tech-mark" aria-hidden="true">Rq</span><span><b>RabbitMQ</b><small>Message broker</small></span></li></ul>
       </article>
 
       <article class="uc-card st-card" style="--uc:#f97316;--uc2:#fdba74">
@@ -378,7 +378,7 @@
         <h3>Docker &amp; one-click installs</h3>
         <ul class="ft-list">
           <li><b>Container management</b><span>Image, ports, health and logs; start, stop, restart or remove, and clean up.</span></li>
-          <li><b>One-click services</b><span>Docker, Compose, MySQL, PostgreSQL, MongoDB, Redis, EMQX or Elasticsearch.</span></li>
+          <li><b>One-click services</b><span>Docker, Compose, MySQL, PostgreSQL, MongoDB, Redis, EMQX, RabbitMQ or Elasticsearch.</span></li>
           <li><b>Docker Hub</b><span>Browse your repositories and tags, and pull private images.</span></li>
         </ul>
         <div class="uc-visual ft-containers" aria-hidden="true">
@@ -995,7 +995,7 @@ sudo bash aj-pilot-setup.sh</code></pre>
       </div>
       <div class="row">
         <label>Password
-          <span class="pw-field"><input name="password" type="password" required autocomplete="new-password" id="signup-password" /><button type="button" class="pw-toggle" data-pw-toggle aria-label="Show password">Show</button></span>
+          <span class="pw-field"><input name="password" type="password" required autocomplete="new-password" id="signup-password" /><button type="button" class="pw-toggle" data-pw-eye aria-label="Show"></button></span>
         </label>
         <label>Confirm password<input name="confirm" type="password" required autocomplete="new-password" /></label>
       </div>
@@ -1066,12 +1066,12 @@ sudo bash aj-pilot-setup.sh</code></pre>
 
     <!-- a client organisation (or a super admin who opened one) -->
     <button class="nav-item client-nav active" data-view="servers" title="Servers"><span class="nav-icon">🖥️</span><span class="nav-label">Servers</span></button>
-    <button class="nav-item client-nav" data-view="connectors" title="Connectors"><span class="nav-icon">🔌</span><span class="nav-label">Connectors</span></button>
     <button class="nav-item client-nav" data-view="apps" title="Apps"><span class="nav-icon">🚀</span><span class="nav-label">Apps</span></button>
     <button class="nav-item client-nav" data-view="installs" title="Installations"><span class="nav-icon">📦</span><span class="nav-label">Installations</span></button>
     <button class="nav-item client-nav" data-view="environments" title="Environments"><span class="nav-icon">🧩</span><span class="nav-label">Environments</span></button>
     <button class="nav-item client-nav" data-view="databases" title="Databases"><span class="nav-icon">🗄️</span><span class="nav-label">Databases</span></button>
-    <button class="nav-item client-nav" data-view="accounts" title="Account management"><span class="nav-icon">🔑</span><span class="nav-label">Account management</span></button>
+    <button class="nav-item client-nav" data-view="accounts" title="Accounts"><span class="nav-icon">🔑</span><span class="nav-label">Accounts</span></button>
+    <button class="nav-item client-nav" data-view="connectors" title="Connectors"><span class="nav-icon">🔌</span><span class="nav-label">Connectors</span></button>
     <button class="nav-item client-nav" data-view="billing" title="Plan &amp; billing"><span class="nav-icon">💎</span><span class="nav-label">Plan &amp; billing</span></button>
     <button class="nav-item client-nav" data-view="docs" title="Docs"><span class="nav-icon">📘</span><span class="nav-label">Docs</span></button>
     <button class="nav-item sa-back" data-view="platform-back" title="Back to super admin"><span class="nav-icon">👑</span><span class="nav-label">Back to super admin</span></button>
@@ -1298,10 +1298,10 @@ sudo bash aj-pilot-setup.sh</code></pre>
     </div>
   </section>
 
-  <!-- --------------------------------------------- account management -->
+  <!-- --------------------------------------------- accounts -->
   <section id="view-accounts" class="view hidden">
     <header class="page-head">
-      <div><h2 class="page-title">Account management</h2><p class="muted" id="accounts-intro">—</p></div>
+      <div><h2 class="page-title">Accounts</h2><p class="muted" id="accounts-intro">—</p></div>
       <div class="actions">
         <button class="btn primary" id="btn-add-git-account" data-needs="create">+ Add git account</button>
         <button class="btn primary hidden" id="btn-add-cloudflare" data-needs="create">+ Connect Cloudflare</button>
@@ -1322,7 +1322,7 @@ sudo bash aj-pilot-setup.sh</code></pre>
   <section id="view-git-detail" class="view hidden">
     <header class="page-head">
       <div>
-        <button class="link-back" id="btn-git-back">← Account management</button>
+        <button class="link-back" id="btn-git-back">← Accounts</button>
         <h2 class="page-title" id="git-name">—</h2>
         <p class="muted" id="git-sub">—</p>
       </div>
@@ -1339,7 +1339,7 @@ sudo bash aj-pilot-setup.sh</code></pre>
   <section id="view-cf-detail" class="view hidden">
     <header class="page-head">
       <div>
-        <button class="link-back" id="btn-cf-back">← Account management</button>
+        <button class="link-back" id="btn-cf-back">← Accounts</button>
         <h2 class="page-title" id="cf-name">—</h2>
         <p class="muted" id="cf-sub">—</p>
       </div>
@@ -1355,7 +1355,7 @@ sudo bash aj-pilot-setup.sh</code></pre>
   <section id="view-dh-detail" class="view hidden">
     <header class="page-head">
       <div>
-        <button class="link-back" id="btn-dh-back">← Account management</button>
+        <button class="link-back" id="btn-dh-back">← Accounts</button>
         <h2 class="page-title" id="dh-title">—</h2>
         <p class="muted" id="dh-sub">—</p>
       </div>
@@ -1554,7 +1554,7 @@ sudo bash aj-pilot-setup.sh</code></pre>
           </select>
         </label>
       </div>
-      <label id="field-password">Password<span class="pw-field"><input name="password" type="password" autocomplete="off" /><button type="button" class="pw-toggle" data-secret="password" aria-label="Show">Show</button></span></label>
+      <label id="field-password">Password<span class="pw-field"><input name="password" type="password" autocomplete="off" /><button type="button" class="pw-toggle" data-secret="password" aria-label="Show"></button></span></label>
       <div id="field-key" class="hidden">
         <div class="key-import">
           <span class="key-import-label">Private key <span class="muted small">(full PEM / OpenSSH block)</span></span>
@@ -1568,10 +1568,10 @@ sudo bash aj-pilot-setup.sh</code></pre>
           <textarea name="private_key" rows="6" aria-label="Private key" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;…&#10;-----END OPENSSH PRIVATE KEY-----&#10;&#10;Paste it here, drop the file on this box, or use Import key file (id_ed25519, id_rsa, .pem)"></textarea>
         </label>
         <p class="muted small key-import-note" id="key-import-note" hidden></p>
-        <label>Key passphrase <span class="muted small">(optional)</span><span class="pw-field"><input name="passphrase" type="password" autocomplete="off" /><button type="button" class="pw-toggle" data-secret="passphrase" aria-label="Show">Show</button></span></label>
+        <label>Key passphrase <span class="muted small">(optional)</span><span class="pw-field"><input name="passphrase" type="password" autocomplete="off" /><button type="button" class="pw-toggle" data-secret="passphrase" aria-label="Show"></button></span></label>
       </div>
       <label>Sudo password <span class="muted small">(optional — only if this user needs one for sudo)</span>
-        <span class="pw-field"><input name="sudo_password" type="password" autocomplete="off" /><button type="button" class="pw-toggle" data-secret="sudo_password" aria-label="Show">Show</button></span>
+        <span class="pw-field"><input name="sudo_password" type="password" autocomplete="off" /><button type="button" class="pw-toggle" data-secret="sudo_password" aria-label="Show"></button></span>
       </label>
       <p class="muted small" style="margin:6px 0 0">Managing services and installing runners needs root. Leave this empty when you connect as root or the user has passwordless sudo.</p>
       <div class="row">
@@ -1671,6 +1671,12 @@ sudo bash aj-pilot-setup.sh</code></pre>
         <button type="button" class="active" data-git-mode="oauth" role="tab" aria-selected="true">Sign in with browser</button>
         <button type="button" data-git-mode="token" role="tab" aria-selected="false">Use an access token</button>
       </div>
+      <!-- Its own form only so the shared form styles apply; it is never submitted. -->
+      <form id="git-alias-form" autocomplete="off" style="margin:0 0 10px">
+      <label id="git-alias-field" style="margin-top:0">Alias name <span class="muted small">(optional — defaults to login@provider)</span>
+        <input id="git-alias" maxlength="190" autocomplete="off" spellcheck="false" placeholder="e.g. Work GitHub" />
+      </label>
+      </form>
       <p class="muted small" id="git-mode-intro">Where does your code live? You will sign in on their site and choose your account there.</p>
       <div class="provider-picker">
         <button class="provider" data-pick="github">
@@ -1729,8 +1735,8 @@ sudo bash aj-pilot-setup.sh</code></pre>
         <button type="button" class="link-inline" id="gm-change">Change</button>
       </div>
 
-      <label>Account name <span class="muted small">(optional — defaults to login@provider)</span>
-        <input name="name" maxlength="120" placeholder="my-github" />
+      <label>Alias name <span class="muted small">(optional — defaults to login@provider)</span>
+        <input name="name" maxlength="190" placeholder="e.g. Work GitHub" />
       </label>
 
       <!-- GitHub / GitLab: the public service or your own server -->
@@ -1816,7 +1822,7 @@ sudo bash aj-pilot-setup.sh</code></pre>
     <div id="cf-step-manual" hidden>
       <p class="muted small">Already have an API token, or want to choose its permissions yourself? Create one under <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">My Profile → API Tokens</a> and paste it here.</p>
       <p class="muted small">It needs: <span class="cf-permissions-list"></span>.</p>
-      <label>Account name<input id="cf-manual-name" autocomplete="off" maxlength="190" placeholder="e.g. Company Cloudflare" /></label>
+      <label>Alias name <span class="muted small">(optional — defaults to your Cloudflare email)</span><input id="cf-manual-name" autocomplete="off" maxlength="190" placeholder="e.g. Company Cloudflare" /></label>
       <label>API token<input id="cf-manual-token" type="password" autocomplete="off" spellcheck="false" placeholder="paste the token here" /></label>
     </div>
 
@@ -1833,7 +1839,7 @@ sudo bash aj-pilot-setup.sh</code></pre>
           <b>Bring the token back</b>
           <p class="muted small">Cloudflare shows the token once, with a <b>Copy</b> button. Copy it and come back — the panel picks it up from your clipboard, or paste it below.</p>
           <label>API token<input id="cf-token" type="password" autocomplete="off" spellcheck="false" placeholder="paste the token here" /></label>
-          <label>Name <span class="muted small">(optional — defaults to your Cloudflare email)</span><input id="cf-token-name" autocomplete="off" /></label>
+          <label>Alias name <span class="muted small">(optional — defaults to your Cloudflare email)</span><input id="cf-token-name" autocomplete="off" maxlength="190" placeholder="e.g. Company Cloudflare" /></label>
         </li>
       </ol>
       <p class="muted small" id="cf-waiting" hidden><span class="spinner"></span> Waiting for the token… <span id="cf-timer">0:00</span></p>
@@ -1868,7 +1874,7 @@ sudo bash aj-pilot-setup.sh</code></pre>
         <b>Bring the token back</b>
         <p class="muted small">Docker Hub shows the token once, with a <b>Copy</b> button. Copy it and come back — the panel picks it up from your clipboard, or paste it below.</p>
         <label>Access token<input id="dh-token" type="password" autocomplete="off" spellcheck="false" placeholder="dckr_pat_…" /></label>
-        <label>Name <span class="muted small">(optional — defaults to your Docker ID)</span><input id="dh-name" autocomplete="off" /></label>
+        <label>Alias name <span class="muted small">(optional — defaults to your Docker ID)</span><input id="dh-name" autocomplete="off" maxlength="190" placeholder="e.g. Company Docker Hub" /></label>
       </li>
     </ol>
     <p class="muted small" id="dh-waiting" hidden><span class="spinner"></span> Waiting for the token… <span id="dh-timer">0:00</span></p>
@@ -2195,13 +2201,18 @@ sudo bash aj-pilot-setup.sh</code></pre>
     <!-- step 1: which repository -->
     <form id="form-app-pick">
       <div class="row">
-        <label>Git account<select name="credential_id" id="app-account" required></select></label>
-        <label>Repository<select name="repo" id="app-repo" required></select></label>
+        <!-- Searchable dropdowns: searchCombo() in app.js draws the button and list; the hidden select carries the value. -->
+        <div class="row-field">
+          <label for="app-account-btn">Git account</label>
+          <div class="combo"><select name="credential_id" id="app-account" hidden></select></div>
+        </div>
+        <div class="row-field">
+          <label for="app-repo-btn">Repository</label>
+          <div class="combo"><select name="repo" id="app-repo" hidden></select></div>
+        </div>
       </div>
-      <label>Branch
-        <input type="search" id="app-branch-search" placeholder="Search branches…" autocomplete="off" spellcheck="false" aria-label="Search branches" />
-        <select name="branch" id="app-branch" style="margin-top:6px"></select>
-      </label>
+      <label for="app-branch-btn">Branch</label>
+      <div class="combo"><select name="branch" id="app-branch" hidden></select></div>
       <label>Project folder <span class="muted small">(for a repository with several projects in it)</span>
         <select name="root_dir" id="app-folder"><option value="">Repository root</option></select>
       </label>
@@ -2345,14 +2356,21 @@ sudo bash aj-pilot-setup.sh</code></pre>
           <button type="button" class="btn tiny" id="btn-app-add-cf">Connect a Cloudflare account</button>
         </div>
         <div id="app-domain-fields" class="hidden">
+          <!-- Step 1: where the domain is managed. Step 2 (Cloudflare only): account, then DNS or Zero Trust.
+               domain_mode (dns | zerotrust | nginx) stays the value the rest of the form reads. -->
           <div class="chips">
-            <label class="check" data-cf-mode><input type="radio" name="domain_mode" value="dns" checked /> DNS — Cloudflare + nginx + free SSL</label>
-            <label class="check" data-cf-mode><input type="radio" name="domain_mode" value="zerotrust" /> Zero Trust — Cloudflare Tunnel</label>
-            <label class="check"><input type="radio" name="domain_mode" value="nginx" /> Direct — nginx (my own DNS)</label>
+            <label class="check" data-cf-mode><input type="radio" name="domain_provider" value="cloudflare" checked /> Cloudflare</label>
+            <label class="check"><input type="radio" name="domain_provider" value="direct" /> Direct — nginx (my own DNS)</label>
           </div>
+          <input type="radio" name="domain_mode" value="nginx" hidden />
 
           <div id="app-domain-cf" style="margin-top:10px">
             <label>Cloudflare account<select name="domain_cred_id" id="app-domain-cred"></select></label>
+            <label style="margin-bottom:6px">How</label>
+            <div class="chips">
+              <label class="check"><input type="radio" name="domain_mode" value="dns" checked /> DNS — nginx + free SSL</label>
+              <label class="check"><input type="radio" name="domain_mode" value="zerotrust" /> Zero Trust — Cloudflare Tunnel</label>
+            </div>
             <div class="row">
               <label>Subdomain <span class="muted small">(empty for the main domain itself)</span>
                 <input name="domain_sub" id="app-domain-sub" placeholder="shop" autocomplete="off" />
@@ -2467,8 +2485,7 @@ sudo bash aj-pilot-setup.sh</code></pre>
         <div class="osu-block-head"><b>Password</b><span class="muted small" id="osuser-pw-note">Used for console login and sudo. Leave empty for key-only login.</span></div>
         <div class="row">
           <label>Password
-            <span class="osu-pw"><input name="password" id="osuser-password" type="password" minlength="8" maxlength="128" autocomplete="new-password" />
-              <button type="button" class="btn tiny ghost" data-osu-pw="show" title="Show / hide">Show</button></span>
+            <span class="osu-pw"><input name="password" id="osuser-password" type="password" minlength="8" maxlength="128" autocomplete="new-password" /></span>
           </label>
           <label>Confirm password<input name="password2" id="osuser-password2" type="password" autocomplete="new-password" /></label>
         </div>

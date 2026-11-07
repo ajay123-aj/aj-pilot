@@ -16,7 +16,7 @@ restart, enable, read its journal, and create new units from a form. Install a s
 of your servers straight from a git account, and see the runners each repository has.
 
 **Phase 3 (built): installations.** A catalog of things to install — Docker, Docker Compose, MySQL, PostgreSQL,
-MongoDB, Redis, EMQX and Elasticsearch. Everything except Docker itself runs as a container, on a port you choose and can change later.
+MongoDB, Redis, EMQX, RabbitMQ and Elasticsearch. Everything except Docker itself runs as a container, on a port you choose and can change later.
 
 **Phase 4 (built): custom services.** Point the panel at a Node.js repository — a service, Next.js, NestJS,
 Angular, React — and it checks the project, builds it into a Docker image on one of your servers and runs it
@@ -235,7 +235,7 @@ authentication kind without supplying the password or key it needs is refused as
 ### Servers reached through your PC (connectors)
 
 When only your own PC can reach a server — its VPN is connected there, like running the project locally — run a
-**connector** on it. **Servers → Connectors → Create connector** gives you a ready-to-run download with this panel's
+**connector** on it. **Connectors** (in the sidebar, just above **Plan & billing**) → **Create connector** gives you a ready-to-run download with this panel's
 address and a private token built in. Run it on that PC (Node.js 22+; on Windows double-click the `.cmd`) and connect
 the VPN. There is nothing to set per server: the panel tries every server directly first, and when it cannot reach
 one it goes through a running connector instead (remembering which way worked for ten minutes). SSH, deploys, the
@@ -477,6 +477,7 @@ default port and its own settings.
 | MongoDB        | container — `mongo`, named volume at `/data/db`                              | 27017                  |
 | Redis          | container — `redis`, append-only persistence at `/data`                      | 6379                   |
 | EMQX           | container — `emqx`, named volume at `/opt/emqx/data`                         | 1883 + dashboard 18083 |
+| RabbitMQ       | container — `rabbitmq` (with the management UI), named volume at `/var/lib/rabbitmq` | 5672 + management 15672 |
 | Elasticsearch  | container — `elasticsearch`, named volume at `/usr/share/elasticsearch/data` | 9200                   |
 
 **Nothing but Docker and Nginx is installed onto the machine.** Databases are never apt-installed; they run as
@@ -497,7 +498,7 @@ check guards the API, so it cannot be worked around. Docker and Nginx themselves
 
 Each service's form covers the version, the container name, the **port**, which Docker network to join, and
 whether it is reachable from anywhere or only from the server itself, plus its own settings — root password
-and an initial database for MySQL, root credentials for MongoDB, a password for Redis, a password for the `elastic` user and the JVM heap for Elasticsearch. Passwords are
+and an initial database for MySQL, root credentials for MongoDB, a password for Redis, a user, password and virtual host for RabbitMQ, a password for the `elastic` user and the JVM heap for Elasticsearch. Passwords are
 encrypted with the same master key as every other secret and are never returned by the API.
 
 ### Services that answer on more than one port
@@ -510,6 +511,15 @@ before you install rather than after it fails.
 boxes for MQTT over WebSocket (8083) and over TLS (8883) — leave those empty and they are not published.
 The dashboard user is `admin` and the password you give it must be at least 8 characters, because EMQX
 refuses to keep its own default.
+
+**RabbitMQ** is the message broker. Apps connect to it over AMQP on the first port (5672). Its **management
+UI**, where you see queues, exchanges and connections, is on its own port (15672 by default): open
+`http://server:15672` and sign in with the user and password from the form. The user defaults to `admin`. The
+password is required and must be at least 8 characters. The name `guest` is refused, because RabbitMQ only
+lets `guest` sign in from inside the container. Leave **Virtual host** empty to use the default `/`.
+The container keeps a fixed host name, so its queues and messages survive a rebuild or a port change. Users,
+queues and permissions are then managed in RabbitMQ's own management UI. RabbitMQ does not appear under
+**Databases**.
 
 **Elasticsearch** runs as a single node with its indices on a named volume, and the optional transport port
 (9300) is only needed if more nodes will ever join it. A password sets up the `elastic` user and turns
@@ -645,10 +655,19 @@ merges deploy it by themselves. The app type and the health badge sit at the car
 ### It checks the project first
 
 Pick the git account, repository and branch, and the panel reads `package.json` through the provider's API —
-nothing is cloned yet. For a repository with many branches, type part of a name in the search box above the
-**Branch** list to narrow it down; the first match is picked as you type. **No `package.json` at the root means the repository is refused**, with the reason
+nothing is cloned yet. The **Git account**, **Repository** and **Branch** fields are dropdowns with their own
+search box: open one, type part of a name to narrow the list, then click an entry, or move with the arrow keys
+and press **Enter**. **Esc** or a click outside closes it without changing anything. Each git account is shown
+by its name, with the login and the provider (GitHub, GitLab, Bitbucket) in small text underneath. Each
+repository is shown by its name, with the account or organisation that owns it in small text underneath and a
+**private** tag where it applies. The search matches either line. **No `package.json` at the root means the repository is refused**, with the reason
 said plainly, rather than a build that fails ten minutes later. A project with no `start` script is refused
 the same way, with a hint about what to add.
+
+Detecting the technology takes a moment, so you can see it working: while the panel looks for the projects on
+a branch, and again after **Check this repository**, a spinner and a moving progress bar are shown with a
+running timer (**0:03**). The timer stops when the answer is in. The settings step then says how long it
+took (**Detected in 2.4 s**), and an error or refusal shows the time too.
 
 What it finds becomes the suggested settings, all of which you can overrule:
 
@@ -759,7 +778,12 @@ line with `RUN --mount=type=secret,id=appenv` and loading `/run/secrets/appenv`
 ### A domain for the app
 
 Tick **Add a domain** on the form (or press **+ Add domain** on the app later) and choose how it is
-published:
+published.
+
+On the deploy form this is two steps. First pick **Cloudflare** or **Direct — nginx (my own DNS)**. Only with
+**Cloudflare** do you then pick the Cloudflare account, followed by **DNS — nginx + free SSL** or **Zero Trust —
+Cloudflare Tunnel**. The tunnel settings appear only for Zero Trust. With **Direct**, none of the Cloudflare
+choices are shown. If no Cloudflare account is connected, only **Direct** is offered.
 
 | Option                                   | Needs                                                   | What the panel does                                                                                         |
 | ---------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -1274,6 +1298,43 @@ Bitbucket _app password_ also works: put your Bitbucket username in the email fi
 
 (Those tables are for **Paste a token**; browser sign-in gets its access from the app you registered.)
 
+### The account cards
+
+Every connected account under **Accounts** (git, Cloudflare and Docker Hub alike) is one card:
+
+- a thin strip in the provider's colour along the top, with the provider's logo, or the account's avatar with
+  a small provider badge on it;
+- the account name, the login or email under it, and a status pill (**Connected**, **Token rejected** or
+  **Not checked yet**) with when it was last checked underneath;
+- three quick facts as small tiles. For git these are the hosting, how it was connected and how many scopes.
+  For Cloudflare: how many accounts and domains, and whether the token is active. For Docker Hub: how many
+  repositories, whether it may push, and how many organisations;
+- the masked token, when it expires, and the scopes, domains or repositories it can see;
+- at the bottom, the buttons. The main button (**Repositories** or **Zones & DNS**) is highlighted, and
+  **Disconnect** (**Delete** for Docker Hub) is a small bin icon on the right. Hover over it to see its name,
+  and it still asks before removing anything. The pencil icon beside it is **Rename**.
+
+### Naming and renaming an account
+
+When you add any account, the dialog has an optional **Alias name** box. This covers git (browser sign-in or
+token), Cloudflare (browser sign-in or token) and Docker Hub. Give it a name you will recognise, such as
+_Work GitHub_ or _Client A Cloudflare_. Leave it empty and a default is used:
+
+| Account    | Default name                 |
+| ---------- | ---------------------------- |
+| Git        | `login@provider`, e.g. `ajay@github` |
+| Cloudflare | the Cloudflare account email |
+| Docker Hub | the Docker ID                |
+
+To change the name later, press the **pencil** (Rename) on the account's card, type the new name and save.
+Only the name changes. The token, the account details and everything that uses the account (apps, domains,
+Docker Hub pushes) keep working. Two accounts of the same kind cannot share a name, so a taken name is refused
+with a message saying so. Renaming needs edit access.
+
+If you rename a git account that was connected through browser sign-in, give the same name in **Alias name**
+when you sign in through the browser again. Otherwise a second account is added instead of the existing one
+being updated.
+
 ### What you see for each account
 
 - **Identity** — login, display name, avatar, account type, company, and what kind of token it is (a
@@ -1297,16 +1358,23 @@ is shown where the list would be.
 The **Credentials** tab stores access for the deployment phase. Each secret is encrypted before it is
 written to disk and never leaves the API — the UI only ever sees a masked hint.
 
+**Every password, token or secret box in the panel shows dots while you type** and has an **eye** icon at its
+right end. Click the eye to see what you typed, and click again (eye crossed out) to hide it. Each box has its
+own eye, including **Confirm password**. A box you revealed goes back to dots when the form is cleared, and a
+password you sign in with is hidden again as you submit. **Generate a strong password** shows the generated
+value straight away. When you edit a server, the eye on an empty password box first fetches the stored
+secret, which needs edit access.
+
 | Provider   | What to supply                                                                                      | Verified against                                               |
 | ---------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | Git        | GitHub / GitLab / Bitbucket access token (see **Git accounts** above)                               | `GET /user`                                                    |
 | Docker Hub | username + access token                                                                             | `POST /v2/users/login`                                         |
-| Cloudflare | browser sign-in (**Account management → Cloudflare**) or an API token with `Zone:Read` + `DNS:Edit` | `GET /user/tokens/verify`, then `/user`, `/accounts`, `/zones` |
+| Cloudflare | browser sign-in (**Accounts → Cloudflare**) or an API token with `Zone:Read` + `DNS:Edit` | `GET /user/tokens/verify`, then `/user`, `/accounts`, `/zones` |
 | MySQL      | user + password, host/port, optional server to tunnel through                                       | `SELECT VERSION()` over the real connection                    |
 
 **Verify** calls the provider's own API, so nothing is assumed valid until it is checked.
 
-Git, Cloudflare and Docker Hub accounts all live under **Account management** in the sidebar, one tab each. MySQL connections stay under **Databases**.
+Git, Cloudflare and Docker Hub accounts all live under **Accounts** in the sidebar, one tab each. MySQL connections stay under **Databases**.
 
 **Cloudflare browser sign-in.** Cloudflare does not offer OAuth to self-hosted panels, so **+ Connect Cloudflare** opens your Cloudflare dashboard with a _Create API token_ form already filled in (name, Zone:Edit, Zone Settings:Read, DNS:Edit, Account Settings:Read, User Details:Read, all zones). Sign in there, press _Continue to summary_ → _Create Token_ → _Copy_, and come back: the panel reads the token from the clipboard (or from the paste box), verifies it, then fetches and stores your email, accounts and zones. Open the account to browse zones and each zone's DNS records.
 
@@ -1508,6 +1576,7 @@ page, the same line under its name, kept up to date while you are on it.
 | `GET`                     | `/api/credentials`                                                                                                                 | list (secrets masked); `?provider=mysql` to filter                                             |
 | `POST`                    | `/api/credentials`                                                                                                                 | add a git / dockerhub / cloudflare / mysql credential                                          |
 | `PUT`                     | `/api/credentials/:id`                                                                                                             | update (blank secret keeps the stored one)                                                     |
+| `PUT`                     | `/api/credentials/:id/name`                                                                                                        | rename only (alias); 409 if the name is taken                                                  |
 | `POST`                    | `/api/credentials/:id/verify`                                                                                                      | verify against the provider                                                                    |
 | `DELETE`                  | `/api/credentials/:id`                                                                                                             | remove                                                                                         |
 | `POST`                    | `/api/credentials/test-mysql`                                                                                                      | test MySQL details _before_ saving                                                             |
