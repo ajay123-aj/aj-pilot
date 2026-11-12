@@ -1534,6 +1534,10 @@ form .pw-field > input { margin-top: 0; }
 .pw-toggle:focus-visible { outline: none; color: var(--text); box-shadow: 0 0 0 3px var(--accent-ring); }
 .pw-toggle[aria-pressed="true"] { color: var(--accent); }
 .pw-toggle svg { display: block; }
+/* The Wi-Fi password on the Network tab: text with the eye inline after it, not inside a box. */
+.wifi-pw { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.wifi-pw-text { word-break: break-all; }
+.wifi-pw .pw-toggle { position: static; transform: none; }
 .osu-pw > .pw-field { flex: 1; }
 .pw-meter { display: flex; gap: 4px; margin-top: 10px; }
 .pw-meter i { flex: 1; height: 4px; border-radius: 3px; background: var(--surface-3); transition: background .2s ease; }
@@ -3749,3 +3753,32 @@ a.ct-port:hover { background: var(--accent); color: var(--accent-contrast); }
 .memory-share .meter { flex: 1; }
 .memory-share span { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 38px; text-align: right; }
 .live-alert [data-memory-open] { margin-left: auto; }
+
+/* ------------------------------------------------- installs in progress */
+
+.install-jobs {
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--card);
+  padding: 8px 12px; margin: 0 0 18px; box-shadow: var(--shadow-sm);
+}
+#install-jobs-panel { margin: 0 0 22px; }
+.ij-head { padding: 2px 0 6px; border-bottom: 1px solid var(--line-soft); }
+.install-job {
+  display: flex; align-items: center; gap: 12px; padding: 9px 0 9px 10px;
+  border-bottom: 1px solid var(--line-soft); border-left: 3px solid var(--accent); min-width: 0;
+}
+.install-job:last-child { border-bottom: 0; }
+.install-job.done { border-left-color: var(--ok); }
+.install-job.failed { border-left-color: var(--err); }
+.ij-icon { font-size: 20px; line-height: 1; }
+.ij-main { flex: 1; min-width: 0; }
+.ij-title { overflow-wrap: anywhere; }
+.ij-line {
+  font-family: var(--mono); color: var(--muted); margin-top: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.install-job.failed .ij-line { color: var(--err); font-family: var(--font); white-space: normal; }
+.install-job.done .ij-line { color: var(--text-2); font-family: var(--font); }
+@media (max-width: 640px) {
+  .install-job { flex-wrap: wrap; }
+  .install-job .row-actions { width: 100%; justify-content: flex-start; }
+}

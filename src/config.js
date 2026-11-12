@@ -154,6 +154,9 @@ export const config = {
   ssh: {
     connectTimeout: Number(process.env.SSH_CONNECT_TIMEOUT || 15000),
     execTimeout: Number(process.env.SSH_EXEC_TIMEOUT || 45000),
+    // Keeps the panel's own automatic sign-ins from tripping a server's fail2ban.
+    authCooldownMs: Math.max(1, Number(process.env.SSH_AUTH_COOLDOWN_MINUTES || 10)) * 60000,
+    maxHandshakesPerHost: Math.max(1, Number(process.env.SSH_MAX_HANDSHAKES_PER_HOST || 3)),
   },
 
   /**

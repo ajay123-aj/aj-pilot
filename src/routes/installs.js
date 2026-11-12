@@ -13,6 +13,7 @@ import { encrypt, decrypt } from '../lib/crypto.js';
 import { connectionFromRow, withConnection, exec } from '../lib/ssh.js';
 import { byKey, publicCatalog, containerPlan, publicSettings, extraPortPlan, requirementsOf } from '../lib/catalog.js';
 import { resolveEnvironmentChoice } from '../lib/environments.js';
+import { startJob, listJobs, getJob, runningJob, dismissJob, publicJob } from '../lib/installJobs.js';
 import { installAnalyzer } from '../lib/nginxLogs.js';
 import { installNginx } from '../lib/nginx.js';
 import {
@@ -110,6 +111,31 @@ installsRouter.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+/* ------------------------------------------------- installs in progress */
+
+installsRouter.get('/jobs', (req, res) => {
+  const serverId = req.query.server_id ? Number(req.query.server_id) : null;
+  res.json({ jobs: listJobs(req.orgId, serverId).map(publicJob) });
+});
+
+/** One job with its output; `?since=n` sends only what came after character n. */
+installsRouter.get('/jobs/:jobId', (req, res) => {
+  const job = getJob(req.orgId, req.params.jobId);
+  if (!job) return res.status(404).json({ error: 'That install is no longer tracked' });
+  const since = Math.max(0, Number(req.query.since) || 0);
+  // The log is trimmed from the front once it is long, so an old offset may point past it.
+  const log = since <= job.log.length ? job.log.slice(since) : job.log;
+  res.json({ job: publicJob(job), log, length: job.log.length, reset: since > job.log.length });
+});
+
+// Clears the row for everyone in the organisation, so it takes the same "create" as starting one.
+installsRouter.post('/jobs/:jobId/dismiss', (req, res) => {
+  const done = dismissJob(req.orgId, req.params.jobId);
+  if (done === null) return res.status(404).json({ error: 'That install is no longer tracked' });
+  if (done === false) return res.status(409).json({ error: 'It is still installing' });
+  res.json({ ok: true });
+});
+
 installsRouter.get('/:id', async (req, res, next) => {
   try {
     const row = await getRow(req.params.id, req.orgId);
@@ -128,36 +154,71 @@ installsRouter.post('/', async (req, res, next) => {
     const server = await getServer(Number(req.body.server_id), req.orgId);
     if (!server) return res.status(400).json({ error: 'Pick the server to install on' });
 
+    if (runningJob(req.orgId, server.id, entry.key)) {
+      return res.status(409).json({ error: `${entry.label} is already being installed on ${server.name} — follow it on the server's page` });
+    }
+
     return entry.kind === 'host'
       ? installOnHost(entry, server, req, res)
       : installAsContainer(entry, server, req, res);
   } catch (err) { next(err); }
 });
 
-/** Docker Engine, the compose plugin, nginx and the log analyser — onto the machine itself. */
-async function installOnHost(entry, server, req, res) {
-  try {
-    const result = await withConnection(connectionFromRow(server), async (conn) => {
-      // Docker keeps its own check below, which the form recognises; anything else needed is refused here.
-      const missing = (await missingRequirements(conn, server, { requires: requirementsOf(entry).filter((k) => k !== 'docker') }));
-      if (missing.length) throw new Error(`${missing[0].problem} Install ${missing[0].label} first, then try again.`);
-      if (entry.key === 'nginx') return installNginx(conn, server);
-      if (entry.key === 'nginx-logs') return installAnalyzer(conn, server);
-      if (entry.key === 'compose') await requireDocker(conn, server);
-      return entry.key === 'docker' ? installEngine(conn, server) : installCompose(conn, server);
-    });
+/** What every install job is told about itself. */
+const jobMeta = (entry, server, extra = {}) => ({
+  orgId: server.org_id,
+  serverId: server.id,
+  serverName: server.name,
+  kind: entry.key,
+  label: entry.label,
+  icon: entry.icon,
+  host: entry.kind === 'host',
+  ...extra,
+});
 
-    await logActivity('server', server.id, 'install', `Installed ${entry.label} on ${server.name}${result.version ? ` (${result.version})` : ''}`);
-    res.status(201).json({ ok: true, kind: entry.key, host: true, version: result.version, log: result.log });
-  } catch (err) {
-    await logActivity('server', server.id, 'install_failed', `${entry.label} on ${server.name}: ${err.message}`, 'error');
-    res.status(400).json({
-      ok: false,
-      error: err.message,
-      dockerMissing: err instanceof DockerMissingError,
-      detail: err.cause || null,
-    });
-  }
+/**
+ * A failure as the job should keep it: the friendly message, a flag the page
+ * uses to offer "Install Docker here first", and any script output that the
+ * live log did not already show.
+ */
+function jobFailure(err, log, streamed) {
+  if (err.cause && !streamed()) log(`${String(err.cause).trim()}\n`);
+  const e = new Error(err.message);
+  e.dockerMissing = err instanceof DockerMissingError;
+  return e;
+}
+
+/** Docker Engine, the compose plugin, nginx and the log analyser — onto the machine itself. */
+function installOnHost(entry, server, req, res) {
+  const job = startJob(jobMeta(entry, server), async (log) => {
+    let output = false;
+    const onOutput = (text) => { output = true; log(text); };
+    try {
+      log(`Connecting to ${server.name} (${server.host})…\n`);
+      const result = await withConnection(connectionFromRow(server), async (conn) => {
+        // Docker keeps its own check below, which the form recognises; anything else needed is refused here.
+        const missing = (await missingRequirements(conn, server, { requires: requirementsOf(entry).filter((k) => k !== 'docker') }));
+        if (missing.length) throw new Error(`${missing[0].problem} Install ${missing[0].label} first, then try again.`);
+        log(`Connected. Installing ${entry.label}…\n`);
+        if (entry.key === 'nginx') return installNginx(conn, server, { onOutput });
+        if (entry.key === 'nginx-logs') {
+          const r = await installAnalyzer(conn, server, { onOutput });
+          log(`Access log for the analyser: ${r.logFile}${r.logrotate ? ' (rotated with the other nginx logs)' : ''}\n`);
+          return r;
+        }
+        if (entry.key === 'compose') await requireDocker(conn, server);
+        return entry.key === 'docker' ? installEngine(conn, server, { onOutput }) : installCompose(conn, server, { onOutput });
+      });
+
+      log(`✓ ${entry.label} installed${result.version ? ` — ${result.version}` : ''}\n`);
+      await logActivity('server', server.id, 'install', `Installed ${entry.label} on ${server.name}${result.version ? ` (${result.version})` : ''}`);
+      return { version: result.version || null };
+    } catch (err) {
+      await logActivity('server', server.id, 'install_failed', `${entry.label} on ${server.name}: ${err.message}`, 'error').catch(() => {});
+      throw jobFailure(err, log, () => output);
+    }
+  });
+  res.status(202).json({ ok: true, job: publicJob(job) });
 }
 
 /** Everything else: pull an image and run it. */
@@ -232,36 +293,37 @@ async function installAsContainer(entry, server, req, res) {
   const envLink = await resolveEnvironmentChoice(req.body, envChoice);
   if (envLink.id) await run('UPDATE installations SET environment_id = ? WHERE id = ?', [envLink.id, insertId]);
 
-  try {
-    const result = await withConnection(connectionFromRow(server), async (conn) => {
-      await requireDocker(conn, server);
-      return runContainer(conn, server, spec);
-    });
+  const job = startJob(jobMeta(entry, server, { name: spec.name, installId: insertId }), async (log) => {
+    let output = false;
+    const onOutput = (text) => { output = true; log(text); };
+    try {
+      log(`Connecting to ${server.name} (${server.host})…\n`);
+      const result = await withConnection(connectionFromRow(server), async (conn) => {
+        await requireDocker(conn, server);
+        log(`Connected. Docker is running — starting "${spec.name}" from ${spec.image}:${spec.tag}…\n`);
+        return runContainer(conn, server, spec, { onOutput });
+      });
 
-    await run("UPDATE installations SET status = 'running', container_id = ?, install_log = ?, last_error = NULL WHERE id = ?",
-      [result.containerId, result.logs.join('\n').slice(-60000), insertId]);
-    await logActivity('server', server.id, 'install',
-      `Installed ${entry.label} as "${spec.name}" on ${server.name} (port ${spec.port})`);
+      await run("UPDATE installations SET status = 'running', container_id = ?, install_log = ?, last_error = NULL WHERE id = ?",
+        [result.containerId, result.logs.join('\n').slice(-60000), insertId]);
+      await logActivity('server', server.id, 'install',
+        `Installed ${entry.label} as "${spec.name}" on ${server.name} (port ${spec.port})`);
 
-    // A database is also added under Databases, so it can be browsed straight away.
-    const connection = await addDatabaseConnection(entry, server, spec, values).catch((err) => {
-      console.error('[installs] could not add the database connection:', err.message);
-      return null;
-    });
-
-    res.status(201).json({ ok: true, ...(await publicInstall(await getRow(insertId, req.orgId))), logs: result.logs, connection });
-  } catch (err) {
-    await run("UPDATE installations SET status = 'error', last_error = ?, install_log = ? WHERE id = ?",
-      [err.message, String(err.cause || '').slice(-60000) || null, insertId]);
-    await logActivity('server', server.id, 'install_failed', `${entry.label} on ${server.name}: ${err.message}`, 'error');
-    res.status(400).json({
-      ok: false,
-      error: err.message,
-      dockerMissing: err instanceof DockerMissingError,
-      detail: err.cause || null,
-      install_id: insertId,
-    });
-  }
+      // A database is also added under Databases, so it can be browsed straight away.
+      const connection = await addDatabaseConnection(entry, server, spec, values).catch((err) => {
+        console.error('[installs] could not add the database connection:', err.message);
+        return null;
+      });
+      log(`✓ ${entry.label} is running as "${spec.name}" on port ${spec.port}${connection ? ` — added to Databases as "${connection.name}"` : ''}\n`);
+      return { name: spec.name, port: spec.port, connection };
+    } catch (err) {
+      await run("UPDATE installations SET status = 'error', last_error = ?, install_log = ? WHERE id = ?",
+        [err.message, String(err.cause || '').slice(-60000) || null, insertId]).catch(() => {});
+      await logActivity('server', server.id, 'install_failed', `${entry.label} on ${server.name}: ${err.message}`, 'error').catch(() => {});
+      throw jobFailure(err, log, () => output);
+    }
+  });
+  res.status(202).json({ ok: true, job: publicJob(job) });
 }
 
 /**

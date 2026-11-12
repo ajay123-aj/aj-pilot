@@ -23,6 +23,7 @@ import { submitLead } from './routes/leads.js';
 import { renderLanding, robotsTxt, sitemapXml } from './lib/landing.js';
 import { renderDocsHome, renderDoc } from './lib/docsPage.js';
 import { setupOptionsFrom, buildSetupScript } from './lib/setupScript.js';
+import { markInterruptedInstalls } from './lib/installJobs.js';
 import { renderTerms } from './lib/terms.js';
 import { docsFor } from './lib/docs.js';
 import { ensureSuperAdmin } from './lib/superAdmin.js';
@@ -229,6 +230,8 @@ async function start() {
 
   await importSqliteIfPresent();
   await ensureSuperAdmin().catch((err) => console.error('[super admin] could not apply SUPER_ADMIN_* from .env:', err.message));
+  // An install that was running when the panel stopped can no longer be followed.
+  await markInterruptedInstalls().catch((err) => console.error('[installs] could not mark interrupted installs:', err.message));
 
   const server = app.listen(config.port, config.host, () => {
     console.log(`\n  AJ Pilot — autopilot for your servers`);

@@ -78,7 +78,7 @@ docs/                 these documents
 | Server access | `ssh` (connect, route, exec, root exec, host keys), `connectorHub` (PC relay over WebSocket), `netGuard` (blocks private targets), `terminal` (interactive shell) |
 | Server knowledge | `probe.sh` + `systemInfo` (profile), `liveStats`, `healthMonitor`, `serverSummary` |
 | Server onboarding | `setupScript` — builds the one-file `aj-pilot-setup.sh` for a blank Ubuntu machine from the guide's options (pure function, no SSH; served signed-in by `GET /api/servers/setup-script` and publicly, for the home page, docs and `curl` on a new machine, by `GET /setup/aj-pilot-setup.sh`) |
-| Server administration | `services` (systemd), `cron`, `sysUsers`, `files`, `nginx`, `nginxLogs`, `docker` |
+| Server administration | `services` (systemd), `cron`, `sysUsers`, `files`, `nginx`, `nginxLogs`, `docker`, `ipConfig` (static IP via netplan, with a rollback watchdog) |
 | Delivery | `nodeApp` (repo inspection, Dockerfile), `deploy` (remote build script), `autoDeploy` (webhooks and polling), `appDomain` (DNS/tunnel/direct nginx + certificate), `envVars`, `environments`, `catalog` (installable services) |
 | Integrations | `git`, `gitAccounts`, `oauth`, `dockerhub`, `cloudflare`, `tunnel`, `runnerInstall`, `mysql`, `engines/*` |
 | Public site | `landing`, `docs`, `docsPage`, `geoip`, `device`, `mailer` |
@@ -243,6 +243,28 @@ sequenceDiagram
 - **Tier 2, every `HEALTH_CHECK_SIGNIN_MINUTES` (10 min):** a real SSH sign-in that runs one command, to prove the stored credentials still work.
 - The UI polls the lightweight `GET /api/servers/status` every 5 s and patches cards in place.
 
+#### Staying clear of fail2ban
+
+Servers usually run fail2ban (the setup file turns it on: 5 failures in 10 min → banned 1 h), and the panel signs in on its own many times an hour (tier 2, metrics, live views). `src/lib/ssh.js` keeps those automatic sign-ins from looking like password guessing:
+
+| Rule | Why |
+|------|-----|
+| **One sign-in method per attempt.** A custom `authHandler` sends `none` (to learn the offered methods), then exactly one of `publickey` (key servers) or `password`, falling back to `keyboard-interactive` only when the server does not offer `password`. A key server never gets an empty keyboard-interactive answer. | ssh2's default with `tryKeyboard` tried password **and** keyboard-interactive, so one wrong password logged two failures. |
+| **Sign-in cooldown.** After "authentication failed", the same host + port + user + credentials are not tried again for `SSH_AUTH_COOLDOWN_MINUTES` (10). Calls fail at once with a message saying when the next try is allowed. Changed credentials (a different hash) are tried immediately; **Test connection** always tries and a success clears the cooldown. | Without it every poller kept retrying bad credentials and the panel's own address was banned within a minute. |
+| **At most `SSH_MAX_HANDSHAKES_PER_HOST` (3) handshakes in flight per host:port.** Further connections wait for a slot; the slot is released as soon as the session is ready or fails. | sshd's default `MaxStartups 10:30:100` drops unauthenticated connections beyond 10 and logs "past MaxStartups", which fail2ban counts. |
+
+```mermaid
+flowchart TD
+  C[withConnection] --> K{"same credentials failed<br/>within the cooldown?"}
+  K -- yes, not a test --> E["fail at once: paused until HH:MM"]
+  K -- no --> S["wait for a handshake slot<br/>max 3 per host:port"]
+  S --> A["none, then one method"]
+  A -- ready --> R[release slot, clear cooldown, run fn]
+  A -- auth failed --> F[release slot, start cooldown]
+```
+
+The tier-1 TCP probe never signs in, so fail2ban's default `normal` mode ignores it; a jail switched to `mode = aggressive` or `ddos` counts those half-open connections and will ban the panel — see `08-limitations-and-roadmap.md`.
+
 ### 6.5 Live statistics
 
 `GET /api/servers/:id/stats/stream` is a Server-Sent Events stream backed by one SSH session that samples `/proc` twice, one second apart, and computes rates on the machine itself. It is capped at `STATS_MAX_STREAMS` concurrent streams and `STATS_STREAM_MINUTES` per stream; the browser reconnects after that.
@@ -304,6 +326,71 @@ sequenceDiagram
 
 `lib/metrics.js` runs a recorder every `METRICS_EVERY_MINUTES` (5): for each **online** server, `METRICS_CONCURRENCY` at a time, one `collectLiveStats` pass yields a server row and one row per app on it into `metric_samples`, each with a level (`ok` / `warning` / `critical`, from `THRESHOLDS` and `appLevel`). Rows older than `METRICS_KEEP_DAYS` (35) are pruned hourly. `metricSeries()` buckets them per hour (daily), 6 hours (weekly) or day (monthly) in the viewer's time zone for the Overview *Statistics* charts; `latestLevels()` gives the cards their current level. `METRICS_ENABLED=false` turns the recorder off.
 
+### 6.6a Catalog installs as background jobs
+
+`POST /api/installs` does every check that can fail fast (catalog entry, server, name, port, version, network, settings, duplicate name, environment choice, and an install of the same service already running on that server) and answers `400`/`409` while the popup is still open. It then registers a job in `lib/installJobs.js`, answers **`202 { ok, job }`** and runs the install without the request.
+
+- **Jobs live in memory**, keyed by a random id and scoped to the organisation. Each holds kind, label, icon, server, installation id (containers), status `running` / `done` / `failed`, start and end times, a log capped at 200 KB (oldest text dropped first), the error, and the result (version; or name, port and the Databases connection). Finished jobs are dropped after 30 minutes or when dismissed.
+- **Output is streamed.** The install scripts (`installEngine`, `installCompose`, `installNginx`, `runContainer`) take an `onOutput` callback that `rootExec` → `exec` already supports, so each line the server prints is appended to the job log as it arrives; `@@@` section markers are left out. The log analyser, which runs several short commands, logs one line per step.
+- **Container installs** still write their `installations` row first (`status = 'installing'`) and finish it as before: `running` + `install_log`, or `error` + `last_error`. At boot, rows left in `installing` by a restart are set to `error` with *"The panel restarted while this was installing"*.
+- **The browser polls.** The server page and the Installations page ask `GET /api/installs/jobs?server_id=` every 2 s while a job is running (every 15 s otherwise, to pick up installs started elsewhere), and the Logs popup asks `GET /api/installs/jobs/:id?since=<length>` so only new text crosses the wire.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant P as Panel
+  participant S as Server
+  B->>P: POST /api/installs
+  P->>P: validate, refuse duplicates
+  P-->>B: 202 { job }
+  Note over B: popup closes, strip shows the job
+  P->>S: SSH: install script (onOutput)
+  S-->>P: output lines → job log
+  loop every 2 s while running
+    B->>P: GET /api/installs/jobs?server_id=
+    P-->>B: status, last line, elapsed
+  end
+  P->>P: done/failed, installation row + activity log
+  B->>P: GET /api/installs/jobs/:id?since=n (Logs popup)
+```
+
+### 6.7 Static IP change (Network tab)
+
+`lib/ipConfig.js` reads and changes a server's IPv4 settings. **Reading** (`ipState`) runs one root script: `ip -j -4 addr` and `ip -j -4 route show default` for interfaces, addresses and the default gateway; DNS from `resolvectl dns` (falling back to `/etc/resolv.conf`, skipping `127.0.0.53`); and whether the machine can be changed here — root, `netplan` on the path and `python3` with the `yaml` module (a netplan dependency). An address without the kernel's `dynamic` flag is **static**, otherwise **DHCP**. The same pass reads Wi-Fi: for each adapter with `/sys/class/net/<if>/wireless`, `iw dev <if> link` (SSID, BSSID, frequency, signal, bitrates) and `iw dev <if> info` (channel, width); the in-use row of `nmcli -t dev wifi list --rescan no` (SSID, channel, signal, security — merged over `iw`); `/proc/net/wireless` for signal when neither tool is there; and, in the root check, `wpa_cli -i <if> status` for `key_mgmt` (security). Values are merged per adapter by `parseWifi`; nothing is written. For wired cards the pass reads, for each `/sys/class/net/<if>` of `type` 1 (Ethernet) that is not wireless (virtual names are dropped in JS with the same filter as IP management), `carrier`, `speed`, `duplex`, `mtu`, `address`, `operstate`, the driver name (`device/driver` link) and `statistics/{rx,tx}_{bytes,errors}` and `rx_dropped`; `parseEthernet` turns them into `ethernet[]`. The UI shows Wi-Fi when any adapter is connected, Ethernet otherwise. The Wi-Fi password is deliberately **not** in this pass: `wifiPassword(conn, row, iface)` runs a separate root script only when an editor clicks the eye — NetworkManager first (`nmcli -s -g 802-11-wireless-security.psk` on the device's active connection, `key-mgmt` empty means open), else the current SSID (nmcli / `iw` / `wpa_cli`) is looked up by a Python step in netplan (`wifis` entry by key or `set-name`, `access-points.<ssid>.password` or `auth.password`) and then in wpa_supplicant `network={}` blocks (`psk="…"`, a 64-hex `psk` = hashed, `key_mgmt=NONE` = open). The password travels base64-encoded out of the script and is returned once, never stored. Without root the same facts are read unprivileged and `manageable` is false with a reason.
+
+**Changing** (`applyStaticIp`) runs as root:
+
+1. Refuse if a change is already pending (`/run/aj-pilot-ip/pending`). Copy `/etc/netplan` to `/run/aj-pilot-ip/backup`.
+2. A Python step loads every `/etc/netplan/*.yaml`, removes `dhcp4`, `addresses`, `gateway4`, `nameservers` and any default route (`to: default` / `0.0.0.0/0`) from the interface's entry wherever it is defined (matched by key or `set-name`; other routes are kept), and adds or replaces the interface in `/etc/netplan/90-aj-pilot-static.yaml` (mode 600) with `dhcp4: false`, the address, a default route via the gateway (`on-link` for a `/32`) and the DNS servers. Other interfaces already in that file are kept.
+3. If cloud-init is installed, write `/etc/cloud/cloud.cfg.d/99-aj-pilot-disable-network.cfg` (`network: {config: disabled}`) so the next boot does not regenerate its netplan file.
+4. `netplan generate`; on failure restore the backup and return the error — nothing has been switched.
+5. Start, detached with `setsid`, `sleep 3; netplan apply` and a watchdog that after 120 s restores the backup (and removes the cloud-init file it added) and runs `netplan apply` if `pending` still exists.
+
+The route keeps the pending change in panel memory (`pendingIp`: interface, address, where to reconnect, expiry), so `/confirm` never takes an address from the browser and can only dial the stored host or the address the panel itself just set. A panel restart forgets it, which is safe: the watchdog undoes the change. `confirmStaticIp` connects (to the new address when the stored `host` was the old one, otherwise as usual), checks the address is on the interface and the apply has run, and deletes `pending`, which disarms the watchdog. Only then is `servers.host` updated.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant P as Panel
+  participant S as Server
+  B->>P: POST /servers/:id/network/ip
+  P->>S: backup, write netplan, netplan generate
+  P->>S: start apply (3 s) + watchdog (120 s)
+  P-->>B: 202 applying, rollbackSeconds
+  loop every 5 s, up to ~100 s
+    B->>P: POST /servers/:id/network/ip/confirm
+    P->>S: SSH (new address if host matched)
+    alt reachable and address present
+      P->>S: rm pending
+      P->>P: update servers.host if it changed
+      P-->>B: confirmed
+    else not yet
+      P-->>B: 409 retry
+    end
+  end
+  Note over S: no confirm in 120 s: restore backup, netplan apply
+```
+
 ## 7. Multi-tenancy
 
 | Mechanism | Where |
@@ -333,6 +420,7 @@ sequenceDiagram
 | Terminal sessions, live-stat streams | memory | Browser shows disconnected; user reconnects |
 | Razorpay reconcile throttle | memory map | Reconciliation may run once more; harmless |
 | Running deploys | `apps.deploy_started_at` | Released after 40 min |
+| Static IP change waiting for confirmation (`pendingIp`) | memory map, expires after 150 s | Cannot be confirmed; the server's own watchdog restores the old network settings after 120 s |
 
 Because this state lives in one process, the panel is designed to run as **one instance** (see [Limitations](08-limitations-and-roadmap.md)).
 

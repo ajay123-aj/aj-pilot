@@ -27,6 +27,7 @@ import {
   validateUsername, validatePassword, validateShell, validateFullName, validateGroups, validatePublicKeys, validateKeyComment,
 } from '../lib/sysUsers.js';
 import { can } from '../lib/auth.js';
+import { ipState, validateStaticIp, applyStaticIp, confirmStaticIp, wifiPassword } from '../lib/ipConfig.js';
 import { config } from '../config.js';
 import {
   nginxState, nginxAction, installNginx, installCertbot, buildSiteConfig,
@@ -883,6 +884,92 @@ echo scheduled`, { timeout: 20000 });
   await logActivity('server', row.id, 'server_rebooted', `${req.user.name} rebooted ${row.name}`);
   return { rebooting: true };
 }));
+
+/* -------------------------------------------------------- IP management */
+
+/** Each network card, its IPv4 address, and whether it is static or from DHCP. */
+serversRouter.get('/:id/network/ip', serverRoute(async (conn, row) => ({ ip: await ipState(conn, row) })));
+
+/**
+ * The saved password of the Wi-Fi an adapter is on, for the eye on the Wi-Fi
+ * card. Never part of the tab's data, never stored; editors only, every look logged.
+ */
+serversRouter.get('/:id/network/wifi/:iface/password', requirePermission('edit'), serverRoute(async (conn, row, req) => {
+  const result = await wifiPassword(conn, row, req.params.iface);
+  await logActivity('server', row.id, 'wifi_password_viewed',
+    `${req.user.name} viewed the Wi-Fi password of ${result.ssid || req.params.iface} on ${row.name}`);
+  return result;
+}));
+
+/**
+ * The change each server is waiting to have confirmed, kept here rather than
+ * taken from the browser so /confirm can only ever dial the server's stored
+ * host or the address this panel itself just set. Lost on a restart, which is
+ * safe: the server's watchdog then undoes the change.
+ */
+const pendingIp = new Map(); // serverId → { interface, cidr, connectTo, expires }
+
+/**
+ * Set or change a static IP. Switched over a few seconds later with a
+ * watchdog on the server that undoes it unless /confirm gets through.
+ */
+serversRouter.post('/:id/network/ip', requirePermission('edit'), async (req, res, next) => {
+  try {
+    const row = await getRow(req.params.id, req.orgId);
+    if (!row) return res.status(404).json({ error: 'Server not found' });
+    const { value, error } = validateStaticIp(req.body);
+    if (error) return res.status(400).json({ error });
+    try {
+      const result = await withConnection(connectionFromRow(row), (conn) => applyStaticIp(conn, row, value));
+      pendingIp.set(row.id, {
+        interface: value.interface, cidr: value.cidr, connectTo: result.connectTo,
+        expires: Date.now() + (result.rollbackSeconds + 30) * 1000,
+      });
+      await logActivity('server', row.id, 'static_ip_applying',
+        `${req.user.name} set ${value.interface} on ${row.name} to static ${value.cidr} (was ${result.previous ? `${result.previous.address}, ${result.previous.mode}` : 'no address'}) — waiting for the panel to reconnect`);
+      res.status(202).json({ ok: true, ...result });
+    } catch (err) {
+      await logActivity('server', row.id, 'static_ip_failed', `${row.name}: ${err.message}`, 'error');
+      res.status(err.status || 400).json({ ok: false, error: err.message, detail: err.cause || null });
+    }
+  } catch (err) { next(err); }
+});
+
+/** Reconnect after a change; keeps it (and follows the address) only when that works. */
+serversRouter.post('/:id/network/ip/confirm', requirePermission('edit'), async (req, res, next) => {
+  try {
+    const row = await getRow(req.params.id, req.orgId);
+    if (!row) return res.status(404).json({ error: 'Server not found' });
+    const target = pendingIp.get(row.id);
+    if (!target || target.expires < Date.now()) {
+      pendingIp.delete(row.id);
+      return res.status(410).json({ ok: false, error: 'There is no IP change from this panel waiting to be confirmed — if one was made, the server undoes it by itself within two minutes' });
+    }
+    const { interface: iface, connectTo } = target;
+    const ip = target.cidr.split('/')[0];
+
+    let result;
+    try {
+      result = await withConnection(connectionFromRow({ ...row, host: connectTo }), (conn) => confirmStaticIp(conn, row, target));
+    } catch (err) {
+      return res.status(409).json({ ok: false, retry: true, error: `Not reachable at ${connectTo} yet: ${err.message}` });
+    }
+    if (result.retry) return res.status(409).json({ ok: false, retry: true, error: result.waiting === 'applying' ? 'The new settings are still being switched on' : `${ip} is not up on ${iface} yet` });
+    pendingIp.delete(row.id);
+    if (result.rolledBack) {
+      await logActivity('server', row.id, 'static_ip_rolled_back', `${row.name}: the IP change on ${iface} was not confirmed in time and was undone`, 'error');
+      return res.status(410).json({ ok: false, rolledBack: true, error: 'The change was not confirmed in time, so the server went back to its old settings' });
+    }
+    if (result.nothingPending) return res.status(410).json({ ok: false, error: 'There is no IP change waiting to be confirmed on this server' });
+
+    const hostChanged = connectTo !== row.host;
+    if (hostChanged) await run('UPDATE servers SET host = ? WHERE id = ? AND org_id = ?', [connectTo, row.id, req.orgId]);
+    await markStatus(row.id, 'online');
+    await logActivity('server', row.id, 'static_ip_set',
+      `${req.user.name} confirmed static ${target.cidr} on ${iface} for ${row.name}${hostChanged ? ` — the panel now connects to ${connectTo}` : ''}`);
+    res.json({ ok: true, confirmed: true, host: connectTo, hostChanged });
+  } catch (err) { next(err); }
+});
 
 /* --------------------------------------------------------- ubuntu users */
 

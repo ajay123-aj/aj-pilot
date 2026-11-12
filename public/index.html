@@ -1207,6 +1207,8 @@ sudo bash aj-pilot-setup.sh</code></pre>
         </div>
       </div>
     </div>
+    <!-- Installs on this server, followed live whichever tab is open. -->
+    <div id="server-install-jobs" class="install-jobs hidden"></div>
     <div class="tab-layout">
       <nav class="tab-rail" id="detail-tabs"></nav>
       <div id="detail-body" class="tab-content"></div>
@@ -1271,6 +1273,8 @@ sudo bash aj-pilot-setup.sh</code></pre>
       </div>
       <button class="btn" id="btn-installs-refresh">Refresh</button>
     </header>
+    <!-- Installs running in the background, and those just finished. -->
+    <div id="install-jobs-panel" class="install-jobs hidden"></div>
     <div id="install-catalog" class="cards"></div>
     <div class="section" id="install-list-panel" style="margin-top:26px"></div>
   </section>
@@ -2464,6 +2468,40 @@ sudo bash aj-pilot-setup.sh</code></pre>
       <div class="modal-actions">
         <button type="button" class="btn ghost" data-close>Cancel</button>
         <button type="submit" class="btn primary" id="btn-cron-save">Add the job</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ---------------------------------------------------- static IP -->
+<div class="modal-backdrop hidden" id="modal-ip">
+  <div class="modal" style="max-width:560px">
+    <button type="button" class="modal-x" data-close aria-label="Close" title="Close (Esc)">×</button>
+    <h2 id="ip-title">Set static IP</h2>
+    <p class="muted small" id="ip-intro"></p>
+
+    <form id="form-ip">
+      <input type="hidden" name="interface" id="ip-iface" />
+      <div class="row">
+        <label>IP address / prefix
+          <input name="address" id="ip-address" placeholder="192.168.1.50/24" required spellcheck="false" autocomplete="off" />
+        </label>
+        <label>Gateway
+          <input name="gateway" id="ip-gateway" placeholder="192.168.1.1" required spellcheck="false" autocomplete="off" />
+        </label>
+      </div>
+      <label>DNS servers <span class="muted small">(up to three, separated by commas)</span>
+        <input name="dns" id="ip-dns" placeholder="1.1.1.1, 8.8.8.8" required spellcheck="false" autocomplete="off" />
+      </label>
+      <div class="msg info" style="margin-top:12px">
+        The new settings are switched on a few seconds after you save. If the panel cannot connect to the server
+        again within 2 minutes, the server goes back to its old settings by itself.
+      </div>
+
+      <div id="ip-msg" class="msg hidden"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary" id="btn-ip-save">Save static IP</button>
       </div>
     </form>
   </div>

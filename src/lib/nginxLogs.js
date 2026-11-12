@@ -147,23 +147,102 @@ async function readBlocklist(conn, server) {
 
 /* ------------------------------------------------------------ installing */
 
+/** Only the analyzer's own files: a stray file left in conf.d is never switched on by this. */
+export const ANALYZER_INCLUDE = 'include /etc/nginx/conf.d/aj-pilot-*.conf;';
+
+/** Does the running configuration actually load the analyzer's log format? */
+async function analyzerLoaded(conn, server) {
+  // nginx -T lists every file it loads as "# configuration file <path>:".
+  const r = await rootExec(conn, server,
+    `nginx -T 2>/dev/null | grep -qF ${q(`# configuration file ${LOG_CONF}:`)} && echo loaded=yes || echo loaded=no`,
+    { timeout: 60000 });
+  return /loaded=yes/.test(r.stdout);
+}
+
+/**
+ * For an nginx that does not read conf.d: put one include for the analyzer's
+ * files at the top of the main config's http block. Made on a backup, tested,
+ * and put back if the test or the reload fails.
+ */
+async function addAnalyzerInclude(conn, server) {
+  // String.raw so awk, not JavaScript, reads the "\n" escapes.
+  const script = String.raw`set -uo pipefail
+CONF="$(nginx -V 2>&1 | grep -o -- '--conf-path=[^ ]*' | cut -d= -f2)"
+[ -n "$CONF" ] || CONF=/etc/nginx/nginx.conf
+[ -f "$CONF" ] || { echo "nginx's main configuration ($CONF) was not found" >&2; exit 7; }
+LINE=${q(ANALYZER_INCLUDE)}
+if grep -qF "$LINE" "$CONF"; then echo "already=$CONF"; exit 0; fi
+grep -Eq '^[[:space:]]*http[[:space:]]*[{]' "$CONF" || { echo "conf=$CONF"; exit 8; }
+
+BACKUP="$(mktemp /tmp/aj-pilot-nginx.XXXXXX)"
+TMP="$(mktemp /tmp/aj-pilot-nginx.XXXXXX)"
+cp -p "$CONF" "$BACKUP"
+awk -v add="$LINE" 'done == 0 && /^[[:space:]]*http[[:space:]]*[{]/ {
+  sub(/[{]/, "{\n    # Added by AJ Pilot: the nginx log analyzer format and IP blocklist.\n    " add "\n")
+  done = 1
+} { print }' "$CONF" > "$TMP" && cat "$TMP" > "$CONF"
+rm -f "$TMP"
+
+if ! TEST="$(nginx -t 2>&1)"; then
+  cat "$BACKUP" > "$CONF"; rm -f "$BACKUP"
+  echo "$TEST" >&2
+  exit 4
+fi
+if ! systemctl reload nginx 2>&1; then
+  cat "$BACKUP" > "$CONF"; rm -f "$BACKUP"
+  systemctl reload nginx >/dev/null 2>&1 || true
+  echo "nginx would not reload" >&2
+  exit 5
+fi
+rm -f "$BACKUP"
+echo "added=$CONF"`;
+
+  const r = await rootExec(conn, server, script, { timeout: 120000 });
+  if (r.code === 7) throw new Error(r.stderr.trim() || 'nginx\'s main configuration file was not found');
+  if (r.code === 8) {
+    const conf = (/conf=(.*)/.exec(r.stdout) || [])[1] || 'nginx.conf';
+    throw new Error(`nginx does not read /etc/nginx/conf.d, and ${conf} has no "http {" line of its own to add the analyzer to. `
+      + `Add "${ANALYZER_INCLUDE}" inside your http { } block, then install again.`);
+  }
+  if (r.code !== 0) throw nginxError(`Adding "${ANALYZER_INCLUDE}" to the main nginx config`, r);
+  return (/(?:added|already)=(.*)/.exec(r.stdout) || [])[1]?.trim() || 'nginx.conf';
+}
+
 /**
  * Add the log format and an (empty) blocklist, test, reload — and make sure
- * conf.d is actually read, or the new log would never be written.
+ * nginx actually loads them, or the new log would never be written.
+ *
+ * Whether conf.d is read is asked of nginx itself, after the file is there:
+ * a stock Ubuntu nginx includes conf.d/*.conf but ships the folder empty, so
+ * looking for files already loaded from it says "no" when the answer is yes.
  */
-export async function installAnalyzer(conn, server) {
+export async function installAnalyzer(conn, server, { onOutput = null } = {}) {
+  const say = (text) => onOutput?.(`${text}\n`);
   const pre = await rootExec(conn, server, `command -v nginx >/dev/null 2>&1 || exit 3
-nginx -T 2>/dev/null | grep -q '^# configuration file /etc/nginx/conf.d/' && echo confd=yes || echo confd=no
 [ -f ${q(BLOCK_CONF)} ] && echo block=yes || echo block=no`, { timeout: 60000 });
   if (pre.code === 3) throw new Error('nginx is not installed on this server yet — install it from the Nginx tab first.');
   if (pre.code !== 0) throw nginxError('Checking nginx', pre);
-  if (/confd=no/.test(pre.stdout)) {
-    throw new Error('This nginx does not include /etc/nginx/conf.d/*.conf in its http block, so the analyzer\'s '
-      + 'log format would never be read. Add "include /etc/nginx/conf.d/*.conf;" inside http { } in nginx.conf, then install again.');
+
+  say(`Writing the analyzer's log format to ${LOG_CONF} (tested with nginx -t)…`);
+  await writeConfigFile(conn, server, LOG_CONF, LOG_CONF_TEXT);
+  if (/block=no/.test(pre.stdout)) {
+    say(`Adding an empty IP blocklist at ${BLOCK_CONF}…`);
+    await writeConfigFile(conn, server, BLOCK_CONF, blocklistText([]));
   }
 
-  await writeConfigFile(conn, server, LOG_CONF, LOG_CONF_TEXT);
-  if (/block=no/.test(pre.stdout)) await writeConfigFile(conn, server, BLOCK_CONF, blocklistText([]));
+  let includeAdded = false;
+  if (await analyzerLoaded(conn, server)) {
+    say('nginx reads /etc/nginx/conf.d — the log format is loaded.');
+  } else {
+    say(`nginx does not read /etc/nginx/conf.d. Adding "${ANALYZER_INCLUDE}" to its http block (backed up, tested, rolled back on failure)…`);
+    const conf = await addAnalyzerInclude(conn, server);
+    if (!await analyzerLoaded(conn, server)) {
+      throw new Error(`"${ANALYZER_INCLUDE}" is in ${conf}, but nginx still does not load ${LOG_CONF} — `
+        + 'check that the line is inside the http { } block and not commented out.');
+    }
+    includeAdded = true;
+    say(`Added to ${conf} — the log format is loaded.`);
+  }
 
   const post = await rootExec(conn, server, `touch ${q(LOG_FILE)} 2>/dev/null
 grep -qs '/var/log/nginx/' /etc/logrotate.d/nginx && echo rotate=yes || echo rotate=no`, { timeout: 30000 });
@@ -171,6 +250,7 @@ grep -qs '/var/log/nginx/' /etc/logrotate.d/nginx && echo rotate=yes || echo rot
     installed: true,
     logFile: LOG_FILE,
     logrotate: /rotate=yes/.test(post.stdout),
+    includeAdded,
   };
 }
 

@@ -142,6 +142,7 @@ async function api(path, options = {}) {
     // Long output — an install log, a journal — travels alongside the message.
     err.detail = data.detail || null;
     err.body = data;
+    err.status = res.status;
     throw err;
   }
   return data;
@@ -2056,7 +2057,7 @@ let currentServer = null;
 const SERVER_TABS = [
   { key: 'overview', label: 'Overview', facts: true, load: () => loadServerSummary() },
   { key: 'storage', label: 'Storage', facts: true, load: () => loadFileBrowser() },
-  { key: 'network', label: 'Network', facts: true },
+  { key: 'network', label: 'Network', facts: true, load: () => loadServerIp() },
   { key: 'processes', label: 'Processes', facts: true },
   { key: 'system', label: 'System', facts: true },
   { key: 'live', label: 'Live', load: () => startLiveStats() },
@@ -2096,6 +2097,9 @@ async function openServer(id) {
   tabsLoaded = new Set();
 
   show('server-detail');
+  // This server's installs, from what is known now, then fresh.
+  renderInstallJobs();
+  pollInstallJobs();
   $('#detail-tabs').innerHTML = skeletonTabs(SERVER_TABS.length);
   $('#detail-body').innerHTML = skeleton('overview', { label: 'Reading this server…' });
 
@@ -2120,6 +2124,8 @@ async function openServer(id) {
         ${t.key === 'storage'
     // Drives first, like "This PC", then the explorer, then the technical tables.
     ? `${panels ? panels.storage : ''}<div class="section" id="files-panel"></div>${panels ? panels.storageMore : ''}`
+    // IP management is read live, above the stored profile's network tables.
+    : t.key === 'network' ? `<div class="section" id="ip-panel"></div>${panels ? panels.network : noFacts}`
     : t.facts ? (panels ? panels[t.key] : noFacts) : `<div class="section" id="${liveTabPanelId(t.key)}"></div>`}
       </div>`).join('');
 
@@ -3356,6 +3362,279 @@ function factsNetwork(f) {
 
   return out.join('');
 }
+
+/* ------------------------------------------------- network: IP management */
+
+/**
+ * The top of the Network tab, read live: each network card with its address
+ * and whether it is static or from DHCP, and — for editors, on a server whose
+ * network is netplan — Set static IP / Change static IP.
+ */
+let ipCache = null;
+let ipChanging = null; // { serverId, interface, address, deadline } while a change waits to be confirmed
+const ipChangingHere = () => Boolean(ipChanging && String(ipChanging.serverId) === String(currentServerId));
+
+function ipHead(tools = '') {
+  return `<div class="section-head">
+    <h2>IP management</h2>
+    <div class="section-tools">${tools}<button class="btn tiny" data-ip-reload="1" ${ipChangingHere() ? 'disabled' : ''}>Refresh</button></div>
+  </div>`;
+}
+
+async function loadServerIp() {
+  const box = $('#ip-panel');
+  if (!box) return;
+  tabsLoaded.add('network');
+  if (ipChangingHere()) return drawIpChanging();
+  box.innerHTML = `${ipHead()}${skeleton('table', { n: 2, label: 'Reading the network cards…' })}`;
+  const id = currentServerId;
+  try {
+    const { ip } = await api(`/servers/${id}/network/ip`);
+    if (String(id) !== String(currentServerId)) return;
+    ipCache = ip;
+    drawIp();
+  } catch (err) {
+    box.innerHTML = `${ipHead()}<div class="msg err">${esc(err.message)}</div>`;
+  }
+}
+
+function drawIp() {
+  const box = $('#ip-panel');
+  const ip = ipCache;
+  if (!box || !ip) return;
+  const editable = canDo('edit') && ip.manageable && !ip.pending;
+
+  const rows = ip.interfaces.map((i, n) => {
+    const mode = !i.address ? '<span class="badge">No IPv4 address</span>'
+      : i.mode === 'static' ? '<span class="badge ok">Static IP set</span>'
+        : '<span class="badge warn">DHCP</span>';
+    const action = !editable ? ''
+      : i.mode === 'static'
+        ? `<button class="btn tiny" data-ip-edit="${n}">Change static IP</button>`
+        : `<button class="btn tiny primary" data-ip-edit="${n}">Set static IP</button>`;
+    return [
+      `<b>${esc(i.name)}</b>${i.primary ? ' <span class="chip">Default route</span>' : ''}${i.state && i.state !== 'up' ? ` <span class="muted small">${esc(i.state)}</span>` : ''}`,
+      i.cidr ? `<code>${esc(i.cidr)}</code>${i.extra.length ? `<div class="muted small">also ${i.extra.map((e) => `<code>${esc(e)}</code>`).join(' ')}</div>` : ''}` : '—',
+      mode,
+      action,
+    ];
+  });
+
+  const note = ip.pending
+    ? '<div class="msg info" style="margin-bottom:12px">An IP change is waiting to be confirmed on this server. It is kept or undone within two minutes — refresh in a moment.</div>'
+    : !ip.manageable && canDo('edit') ? `<div class="msg info" style="margin-bottom:12px">${esc(ip.reason)}</div>` : '';
+
+  box.innerHTML = `${ipHead()}${note}
+    ${table([{ label: 'Network card' }, { label: 'IPv4 address' }, { label: 'Mode' }, { label: '' }], rows, 'No network cards reported')}
+    <p class="muted small" style="margin:8px 0 0">Gateway ${ip.gateway ? `<code>${esc(ip.gateway.via)}</code> via ${esc(ip.gateway.dev)}` : '—'}
+      · DNS ${ip.dns.length ? ip.dns.map((d) => `<code>${esc(d)}</code>`).join(' ') : '—'}</p>
+    ${drawWifi(ip)}`;
+}
+
+const linkSpeed = (mbps) => (mbps >= 1000 ? `${+(mbps / 1000).toFixed(1)} Gbit/s` : `${mbps} Mbit/s`);
+
+/** The wired cards, shown when no Wi-Fi is connected. */
+function drawEthernet(ip) {
+  const list = ip.ethernet || [];
+  const idleWifi = (ip.wifi || []).map((w) => w.interface);
+  const head = '<div class="section-head" style="margin-top:20px"><h2>Ethernet (LAN)</h2></div>';
+  const note = idleWifi.length
+    ? `<p class="muted small" style="margin:0 0 10px">Wi-Fi adapter ${idleWifi.map((n) => `<b>${esc(n)}</b>`).join(', ')} ${idleWifi.length === 1 ? 'is' : 'are'} not connected.</p>` : '';
+  if (!list.length) {
+    return `${head}${note}<div class="card"><p class="muted small" style="margin:0">No wired network card reported${idleWifi.length ? '' : ', and this server has no Wi-Fi adapter'}.</p></div>`;
+  }
+
+  return `${head}${note}<div class="two-col">${list.map((e) => {
+    const card = ip.interfaces.find((i) => i.name === e.interface);
+    const slow = e.speedMbps !== null && e.speedMbps < 1000;
+    const half = e.duplex === 'half';
+    const errors = (e.rxErrors || 0) + (e.txErrors || 0);
+    const primary = ip.gateway?.dev === e.interface;
+    return kvCard(e.interface, [
+      ['Cable', e.cable ? '<span class="badge ok">Connected</span>' : '<span class="badge err">Unplugged</span>'],
+      ['Speed', !e.cable ? '—'
+        : `${e.speedMbps !== null ? `<span class="${slow ? 'badge warn' : ''}">${linkSpeed(e.speedMbps)}</span>` : '—'}${e.duplex ? ` · <span class="${half ? 'badge warn' : ''}">${esc(e.duplex)} duplex</span>` : ''}
+          ${slow || half ? '<div class="muted small">Slower than expected — often a worn cable, an old switch port or the wrong socket.</div>' : ''}`],
+      ['IP address', card?.cidr ? `<code>${esc(card.cidr)}</code> <span class="muted small">${card.mode === 'static' ? 'static' : 'DHCP'}</span>${primary ? ' <span class="chip">Default route</span>' : ''}` : '—'],
+      ...(primary ? [
+        ['Gateway', `<code>${esc(ip.gateway.via)}</code>`],
+        ['DNS', ip.dns.length ? ip.dns.map((d) => `<code>${esc(d)}</code>`).join(' ') : '—'],
+      ] : []),
+      ['MAC address', e.mac ? `<code>${esc(e.mac)}</code>` : '—'],
+      ['MTU', e.mtu ?? '—'],
+      ['Driver', esc(e.driver || '—')],
+      ['Traffic since boot', e.rxBytes !== null ? `↓ ${bytes(e.rxBytes)} · ↑ ${bytes(e.txBytes)}` : '—'],
+      ['Errors', errors || e.rxDropped
+        ? `<span class="badge warn">${errors} error${errors === 1 ? '' : 's'} · ${e.rxDropped || 0} dropped</span>` : 'None'],
+    ]);
+  }).join('')}</div>`;
+}
+
+const WIFI_QUALITY = { excellent: ['Excellent', 'ok'], good: ['Good', 'ok'], fair: ['Fair', ''], weak: ['Weak', 'warn'] };
+
+/** How the server is connected: Wi-Fi when an adapter is connected, otherwise the wired (LAN) cards. Read-only. */
+function drawWifi(ip) {
+  const list = ip.wifi || [];
+  if (!list.some((w) => w.connected)) return drawEthernet(ip);
+  const head = '<div class="section-head" style="margin-top:20px"><h2>Wi-Fi</h2></div>';
+
+  return `${head}<div class="two-col">${list.map((w) => {
+    const card = ip.interfaces.find((i) => i.name === w.interface);
+    if (!w.connected) {
+      return kvCard(w.interface, [['Status', '<span class="badge">Not connected</span>']]);
+    }
+    const [qLabel, qTone] = WIFI_QUALITY[w.quality] || ['—', ''];
+    const meter = w.signalPct !== null
+      ? `<div class="meter" style="margin-top:4px" title="${w.signalPct}%"><span class="${qTone === 'warn' ? 'warn' : ''}" style="width:${w.signalPct}%"></span></div>` : '';
+    return kvCard(w.interface, [
+      ['Network', `<b>${w.ssid ? esc(w.ssid) : '<span class="muted">hidden or unknown</span>'}</b> <span class="badge ok">Connected</span>`],
+      ['Signal', `${w.signalDbm !== null ? `${w.signalDbm} dBm` : w.signalPct !== null ? `${w.signalPct}%` : '—'}
+        ${w.quality ? ` <span class="badge ${qTone}">${qLabel}</span>` : ''}${meter}
+        ${w.quality === 'weak' ? '<div class="muted small">A weak link drops connections — a network cable is far steadier.</div>' : ''}`],
+      ['Band and channel', w.band || w.channel
+        ? `${esc(w.band || '—')}${w.channel ? ` · channel ${w.channel}` : ''}${w.frequencyMhz ? ` · ${w.frequencyMhz} MHz` : ''}${w.widthMhz ? ` · ${w.widthMhz} MHz wide` : ''}` : '—'],
+      ['Link speed', w.rxBitrate || w.txBitrate ? `↓ ${esc(w.rxBitrate || '—')} · ↑ ${esc(w.txBitrate || '—')}` : '—'],
+      ['Security', esc(w.security || '—')],
+      ['Password', canDo('edit')
+        ? `<span class="wifi-pw"><span class="wifi-pw-text" data-wifi-pw-text="${esc(w.interface)}">••••••••</span><button type="button" class="pw-toggle" data-wifi-eye="${esc(w.interface)}" aria-label="Show" title="Show" aria-pressed="false">${EYE_OPEN}</button></span>`
+        : '<span class="muted" title="Editors and admins can show it">Hidden</span>'],
+      ['Access point', w.bssid ? `<code>${esc(w.bssid)}</code>` : '—'],
+      ['IP address', card?.cidr ? `<code>${esc(card.cidr)}</code> <span class="muted small">${card.mode === 'static' ? 'static' : 'DHCP'}</span>` : '—'],
+    ]);
+  }).join('')}</div>`;
+}
+
+function drawIpChanging(text) {
+  const box = $('#ip-panel');
+  if (!box || !ipChangingHere()) return;
+  box.innerHTML = `${ipHead()}
+    <div class="card"><p style="margin:0"><span class="spinner"></span>
+      Switching <b>${esc(ipChanging.interface)}</b> to <code>${esc(ipChanging.address)}</code> —
+      ${esc(text || 'reconnecting to the server…')}</p>
+      <p class="muted small" style="margin:6px 0 0">If the panel cannot get back in, the server returns to its old settings by itself within two minutes.</p>
+    </div>`;
+}
+
+function openIpModal(card) {
+  const ip = ipCache;
+  const isStatic = card.mode === 'static';
+  $('#form-ip').reset();
+  $('#ip-msg').classList.add('hidden');
+  $('#ip-title').textContent = `${isStatic ? 'Change static IP' : 'Set static IP'} — ${card.name}`;
+  $('#ip-intro').textContent = isStatic
+    ? `${card.name} has the static address ${card.cidr}. Enter the new settings.`
+    : `${card.name} gets ${card.cidr ? `${card.cidr} ` : 'its address '}from DHCP, so it can change. Save as it is to keep this address for good, or enter another one outside your router's DHCP range.`;
+  $('#ip-iface').value = card.name;
+  $('#ip-address').value = card.cidr || '';
+  $('#ip-gateway').value = ip.gateway?.dev === card.name ? ip.gateway.via : '';
+  $('#ip-dns').value = ip.dns.join(', ');
+  $('#modal-ip').classList.remove('hidden');
+  $('#ip-address').focus();
+}
+
+$('#form-ip').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('#btn-ip-save');
+  const fd = new FormData(e.target);
+  const body = {
+    interface: fd.get('interface'),
+    address: String(fd.get('address') || '').trim(),
+    gateway: String(fd.get('gateway') || '').trim(),
+    dns: String(fd.get('dns') || '').split(/[\s,]+/).filter(Boolean),
+  };
+  const card = ipCache?.interfaces.find((i) => i.name === body.interface);
+  const moving = card?.address && body.address.split('/')[0] !== card.address;
+  if (moving && !await askConfirm(`Change ${body.interface} from ${card.cidr} to ${body.address}?\n\nThe server stops answering on ${card.address}. If the panel cannot reach it on the new address within 2 minutes, it goes back to ${card.cidr} by itself.`, { ok: 'Change IP' })) return;
+
+  busy(btn, true, 'Saving…');
+  try {
+    const r = await api(`/servers/${currentServerId}/network/ip`, { method: 'POST', body });
+    $('#modal-ip').classList.add('hidden');
+    confirmIpChange(currentServerId, r);
+  } catch (err) {
+    formMsg($('#ip-msg'), err.message, 'err');
+  }
+  busy(btn, false);
+});
+
+/** After a change: ask the panel to reconnect every few seconds until it is kept, undone, or time runs out. */
+async function confirmIpChange(serverId, r) {
+  ipChanging = { serverId, interface: r.interface, address: r.address, deadline: Date.now() + (r.rollbackSeconds - 15) * 1000 };
+  drawIpChanging('switching over…');
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  await wait(7000);
+
+  let outcome = null;
+  while (!outcome) {
+    try {
+      const c = await api(`/servers/${serverId}/network/ip/confirm`, { method: 'POST' });
+      outcome = { ok: true, ...c };
+    } catch (err) {
+      if (!err.body?.retry) outcome = { ok: false, error: err.message };
+      else if (Date.now() > ipChanging.deadline) {
+        outcome = { ok: false, error: `The panel could not reconnect to the server. It goes back to its old settings within two minutes. Last answer: ${err.message}` };
+      } else {
+        drawIpChanging(err.message);
+        await wait(5000);
+      }
+    }
+  }
+
+  ipChanging = null;
+  if (outcome.ok) {
+    toast(`Static IP ${r.address} is set on ${r.interface}${outcome.hostChanged ? ` — the panel now connects to ${outcome.host}` : ''}`);
+    if (String(serverId) === String(currentServerId)) {
+      if (outcome.hostChanged) return openServer(serverId); // the header shows the new address
+      return loadServerIp();
+    }
+    return undefined;
+  }
+  toast(outcome.error, 'err');
+  if (String(serverId) === String(currentServerId)) loadServerIp();
+  return undefined;
+}
+
+/**
+ * The eye on a Wi-Fi card. The password is fetched from the server each time
+ * it is shown (and that look is logged), and dropped from the page on hide.
+ */
+async function toggleWifiPassword(btn) {
+  const iface = btn.dataset.wifiEye;
+  const text = btn.parentElement.querySelector('[data-wifi-pw-text]');
+  const shown = btn.getAttribute('aria-pressed') === 'true';
+  if (shown) {
+    text.textContent = '••••••••';
+    text.classList.remove('muted');
+    return setEye(btn, false);
+  }
+  btn.disabled = true;
+  text.innerHTML = '<span class="spinner"></span>';
+  try {
+    const r = await api(`/servers/${currentServerId}/network/wifi/${encodeURIComponent(iface)}/password`);
+    if (r.password) {
+      text.innerHTML = `<code>${esc(r.password)}</code>${r.hashed ? ' <span class="muted small">stored only as a hashed key</span>' : ''}`;
+    } else {
+      text.textContent = r.open ? 'Open network — no password' : 'Not found on this server';
+      text.classList.add('muted');
+    }
+    setEye(btn, true);
+  } catch (err) {
+    text.textContent = '••••••••';
+    toast(err.message, 'err');
+  }
+  btn.disabled = false;
+  return undefined;
+}
+
+$('#detail-body').addEventListener('click', (e) => {
+  if (!e.target.closest('#ip-panel')) return;
+  const eye = e.target.closest('[data-wifi-eye]');
+  if (eye) return toggleWifiPassword(eye);
+  if (e.target.closest('[data-ip-reload]')) return loadServerIp();
+  const edit = e.target.closest('[data-ip-edit]');
+  if (edit && ipCache) openIpModal(ipCache.interfaces[Number(edit.dataset.ipEdit)]);
+  return undefined;
+});
 
 function factsProcesses(f) {
   const out = [];
@@ -12075,6 +12354,8 @@ async function loadCatalog() {
 }
 
 async function loadInstallsView() {
+  renderInstallJobs();
+  pollInstallJobs();
   const box = $('#install-catalog');
   box.innerHTML = skeleton('catalog');
   try {
@@ -12432,21 +12713,20 @@ installForm.addEventListener('submit', async (e) => {
     if (envProblem) return formMsg(msg, envProblem, 'err');
   }
 
-  busy(btn, true, 'Installing…');
+  busy(btn, true, 'Starting…');
   log.classList.add('hidden');
-  formMsg(msg, entry.kind === 'host'
-    ? `Installing ${entry.label} on the server…`
-    : `Pulling ${entry.image}:${body.tag} and starting the container…`, 'info');
+  msg.classList.add('hidden');
 
   try {
+    // Answers as soon as the install has started; the popup's job is done then.
     const r = await api('/installs', { method: 'POST', body });
     installModal.classList.add('hidden');
     envsCache = null;
-    toast(entry.kind === 'host'
-      ? `${entry.label} installed${r.version ? ` — ${r.version}` : ''}`
-      : `${entry.label} is running as "${r.name}" on port ${r.port}${r.connection ? ` — added to Databases as "${r.connection.name}"` : ''}`);
+    trackInstallJob(r.job);
+    const here = !$('#view-server-detail').classList.contains('hidden') && String(currentServerId) === String(r.job.serverId);
+    toast(`Installing ${entry.label} on ${r.job.serverName}${here ? ' — progress is shown above the tabs' : ' — progress is on the server\'s page'}`);
+    // A container's row shows straight away as "installing".
     if (!$('#view-installs').classList.contains('hidden')) loadInstallList();
-    if (!$('#view-server-detail').classList.contains('hidden')) refreshServerTab({ 'nginx-logs': 'nginxlogs', nginx: 'nginx' }[entry.key] || 'docker');
   } catch (err) {
     formMsg(msg, err.message, 'err');
     if (err.body?.dockerMissing) {
@@ -12459,6 +12739,191 @@ installForm.addEventListener('submit', async (e) => {
   }
   busy(btn, false);
 });
+
+/* ---------------------------------------------- installs in progress */
+
+/*
+ * An install runs in the background once its popup closes. Every job this
+ * organisation has (running, or finished in the last half hour) is fetched in
+ * one small call: every 2 s while one is running, every 15 s otherwise so an
+ * install started by someone else still shows up. The server page shows that
+ * server's jobs above its tabs; the Installations page shows them all.
+ */
+const INSTALL_JOBS_FAST_MS = 2000;
+const INSTALL_JOBS_SLOW_MS = 15000;
+let installJobs = [];
+let installJobsTimer = null;
+let installJobsBusy = false;
+/** id → the status last seen, so a job that just ended is announced once. */
+const installJobsSeen = new Map();
+
+/** A job the popup just started: drawn at once, then followed. */
+function trackInstallJob(job) {
+  installJobs = [job, ...installJobs.filter((j) => j.id !== job.id)];
+  installJobsSeen.set(job.id, job.status);
+  renderInstallJobs();
+  scheduleInstallJobs(INSTALL_JOBS_FAST_MS);
+}
+
+function scheduleInstallJobs(delay) {
+  clearTimeout(installJobsTimer);
+  installJobsTimer = setTimeout(pollInstallJobs, delay);
+}
+
+async function pollInstallJobs() {
+  const running = installJobs.some((j) => j.status === 'running');
+  const onPage = !$('#view-server-detail').classList.contains('hidden') || !$('#view-installs').classList.contains('hidden');
+  // Nothing to follow and nowhere to show it: check again later without asking the panel.
+  if (installJobsBusy || document.hidden || (!running && !onPage)) {
+    return scheduleInstallJobs(running ? INSTALL_JOBS_FAST_MS : INSTALL_JOBS_SLOW_MS);
+  }
+  installJobsBusy = true;
+  try {
+    const r = await api('/installs/jobs');
+    installJobs = r.jobs;
+    announceFinishedInstalls();
+    renderInstallJobs();
+  } catch {
+    // Signed out, or the panel is restarting — the next tick tries again.
+  } finally {
+    installJobsBusy = false;
+  }
+  scheduleInstallJobs(installJobs.some((j) => j.status === 'running') ? INSTALL_JOBS_FAST_MS : INSTALL_JOBS_SLOW_MS);
+}
+
+/** Say so once when a job this page saw running has ended, and redraw what it changed. */
+function announceFinishedInstalls() {
+  for (const job of installJobs) {
+    const before = installJobsSeen.get(job.id);
+    installJobsSeen.set(job.id, job.status);
+    if (before !== 'running' || job.status === 'running') continue;
+
+    if (job.status === 'done') {
+      const res = job.result || {};
+      toast(job.host
+        ? `${job.label} installed on ${job.serverName}${res.version ? ` — ${res.version}` : ''}`
+        : `${job.label} is running as "${res.name}" on port ${res.port}${res.connection ? ` — added to Databases as "${res.connection.name}"` : ''}`);
+    } else {
+      toast(`${job.label} on ${job.serverName} failed: ${job.error}`, 'err');
+    }
+    envsCache = null;
+    if (!$('#view-installs').classList.contains('hidden')) loadInstallList();
+    if (!$('#view-server-detail').classList.contains('hidden') && String(currentServerId) === String(job.serverId)) {
+      refreshServerTab({ 'nginx-logs': 'nginxlogs', nginx: 'nginx' }[job.kind] || 'docker');
+    }
+  }
+}
+
+const durationWords = (from, to) => {
+  const secs = Math.max(0, Math.round((parseWhen(to) - parseWhen(from)) / 1000));
+  return secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${secs % 60}s`;
+};
+
+function installJobRow(job, withServer) {
+  const state = job.status === 'running'
+    ? '<span class="badge"><span class="spinner"></span>Installing</span>'
+    : job.status === 'done' ? '<span class="badge ok">✓ Installed</span>' : '<span class="badge err">✗ Failed</span>';
+  const res = job.result || {};
+  const outcome = job.status === 'done'
+    ? (job.host ? (res.version ? `Version ${res.version}` : 'Installed')
+      : `Running as "${res.name}" on port ${res.port}${res.connection ? ` · added to Databases as "${res.connection.name}"` : ''}`)
+    : job.status === 'failed' ? job.error : job.lastLine;
+  const server = withServer
+    ? ` <span class="muted small">on <button type="button" class="link-db small" data-job-server="${esc(job.serverId)}">${esc(job.serverName)}</button></span>`
+    : '';
+  return `<div class="install-job ${esc(job.status)}">
+    <span class="ij-icon">${job.icon}</span>
+    <div class="ij-main">
+      <div class="ij-title"><b>${job.status === 'running' ? 'Installing' : ''} ${esc(job.label)}${job.name ? ` <span class="muted small">"${esc(job.name)}"</span>` : ''}</b>${server}
+        <span class="muted small">· ${job.status === 'running' ? `<span data-since="${esc(job.startedAt)}"></span>` : `took ${durationWords(job.startedAt, job.finishedAt)}`}</span></div>
+      <div class="ij-line small" title="${esc(outcome || '')}">${esc(outcome || 'Starting…')}</div>
+    </div>
+    ${state}
+    <div class="row-actions">
+      ${job.status === 'failed' && job.dockerMissing ? ifCan('create', `<button type="button" class="btn tiny" data-install-first="docker" data-server="${esc(job.serverId)}">Install Docker here</button>`) : ''}
+      <button type="button" class="btn tiny" data-job-logs="${esc(job.id)}">Logs</button>
+      ${job.status !== 'running' ? ifCan('create', `<button type="button" class="btn tiny ghost" data-job-dismiss="${esc(job.id)}" title="Clear this row">Dismiss</button>`) : ''}
+    </div>
+  </div>`;
+}
+
+function renderInstallJobs() {
+  const fill = (box, jobs, withServer) => {
+    if (!box) return;
+    box.classList.toggle('hidden', !jobs.length);
+    box.innerHTML = jobs.length
+      ? `<div class="ij-head"><b>Installs</b> <span class="muted small">${jobs.filter((j) => j.status === 'running').length} running</span></div>${jobs.map((j) => installJobRow(j, withServer)).join('')}`
+      : '';
+  };
+  fill($('#server-install-jobs'), currentServerId ? installJobs.filter((j) => String(j.serverId) === String(currentServerId)) : [], false);
+  fill($('#install-jobs-panel'), installJobs, true);
+  tickElapsed();
+}
+
+async function dismissInstallJob(id) {
+  try {
+    await api(`/installs/jobs/${encodeURIComponent(id)}/dismiss`, { method: 'POST' });
+  } catch (err) {
+    if (err.status !== 404) return toast(err.message, 'err');
+  }
+  installJobs = installJobs.filter((j) => j.id !== id);
+  renderInstallJobs();
+}
+
+/** Opening this again (another job, or the same) stops the previous follow. */
+let installLogFollow = 0;
+
+/** The whole output of one install, following it while it runs. */
+async function openInstallJobLogs(id) {
+  const token = ++installLogFollow;
+  const job = installJobs.find((j) => j.id === id);
+  const body = $('#container-logs-body');
+  $('#container-logs-name').textContent = job ? `${job.icon} ${job.label}${job.name ? ` "${job.name}"` : ''} on ${job.serverName}` : 'Install log';
+  $('#container-logs-sub').textContent = 'Loading…';
+  body.textContent = '';
+  $('#modal-container-logs').classList.remove('hidden');
+
+  let since = 0;
+  const visible = () => token === installLogFollow && !$('#modal-container-logs').classList.contains('hidden');
+  while (visible()) {
+    let r;
+    try {
+      r = await api(`/installs/jobs/${encodeURIComponent(id)}?since=${since}`);
+    } catch (err) {
+      if (visible()) $('#container-logs-sub').textContent = err.status === 404 ? 'This install is no longer tracked — finished installs are kept for 30 minutes.' : err.message;
+      return;
+    }
+    if (!visible()) return;
+    // Stay pinned to the bottom only if that is where the reader already was.
+    const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+    if (r.reset) body.textContent = r.log;
+    else if (r.log) body.textContent += r.log;
+    since = r.length;
+    if (atBottom) body.scrollTop = body.scrollHeight;
+
+    const j = r.job;
+    $('#container-logs-sub').textContent = j.status === 'running'
+      ? `Installing — following live (${durationWords(j.startedAt, new Date().toISOString())} so far)`
+      : j.status === 'done' ? `Installed in ${durationWords(j.startedAt, j.finishedAt)}` : `Failed after ${durationWords(j.startedAt, j.finishedAt)}: ${j.error}`;
+    if (j.status !== 'running') return;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+}
+
+for (const box of ['#server-install-jobs', '#install-jobs-panel']) {
+  $(box).addEventListener('click', (e) => {
+    const logs = e.target.closest('button[data-job-logs]');
+    if (logs) return openInstallJobLogs(logs.dataset.jobLogs);
+    const dismiss = e.target.closest('button[data-job-dismiss]');
+    if (dismiss) return dismissInstallJob(dismiss.dataset.jobDismiss);
+    const first = e.target.closest('button[data-install-first]');
+    if (first) return openInstallModal(first.dataset.installFirst, first.dataset.server);
+    const server = e.target.closest('button[data-job-server]');
+    if (server) return openServer(server.dataset.jobServer);
+  });
+}
+
+pollInstallJobs();
 
 /* -------------------------------------------------- acting on installs */
 
@@ -12545,6 +13010,7 @@ $('#form-port').addEventListener('submit', async (e) => {
 /* ---------------------------------------------------------- container logs */
 
 async function openContainerLogs(id, name) {
+  installLogFollow += 1; // the same popup: an install log being followed in it stops
   $('#container-logs-name').textContent = name;
   $('#container-logs-sub').textContent = 'Last 200 lines from the container';
   $('#container-logs-body').textContent = 'Loading…';
@@ -17491,12 +17957,13 @@ async function nginxLogsAction(btn) {
   const install = async () => {
     if (!await askConfirm('Install the nginx log analyzer?\n\n'
       + 'Adds /etc/nginx/conf.d/aj-pilot-logs.conf (a log format with response times and host names, written to '
-      + '/var/log/nginx/aj-pilot.access.log) and an empty IP blocklist. nginx -t runs before the reload; if it fails, nothing changes.',
+      + '/var/log/nginx/aj-pilot.access.log) and an empty IP blocklist. If this nginx does not read conf.d, one line that '
+      + 'loads only these two files is added to the http block of nginx.conf. nginx -t runs before the reload; if it fails, nothing changes.',
     { ok: 'Install' })) return;
     busy(btn, true, 'Installing…');
     try {
-      await api(`/servers/${currentServerId}/nginx/logs/analyzer`, { method: 'POST' });
-      toast('Analyzer installed — new requests are logged with timings from now on');
+      const r = await api(`/servers/${currentServerId}/nginx/logs/analyzer`, { method: 'POST' });
+      toast(`Analyzer installed${r.includeAdded ? ' — nginx.conf now loads its files' : ''} — new requests are logged with timings from now on`);
     } catch (err) {
       toast(err.message, 'err');
       return busy(btn, false);

@@ -198,6 +198,10 @@ Source: [src/routes/servers.js](../src/routes/servers.js)
 | `POST` | `/api/servers/:id/cron/jobs` | create | Add a job to a user's crontab |
 | `PUT` | `/api/servers/:id/cron/jobs` | edit | Change one job |
 | `POST` | `/api/servers/:id/reboot` | create | Restart the machine |
+| `GET` | `/api/servers/:id/network/ip` | view | IP management for the Network tab → `{ ip: { interfaces: [{ name, address, prefix, cidr, mode: static\|dhcp, primary, mac, state }], gateway: { via, dev }, dns: [ip], wifi: [{ interface, connected, ssid, bssid, signalDbm, signalPct, quality: excellent\|good\|fair\|weak, frequencyMhz, band, channel, widthMhz, rxBitrate, txBitrate, security }], manageable, reason, pending } }`. `wifi` is empty on a server without a wireless adapter; any field the server cannot report is `null`. Also `ethernet: [{ interface, cable, speedMbps, duplex, mtu, mac, state, driver, rxBytes, txBytes, rxErrors, txErrors, rxDropped }]` for wired Ethernet cards, virtual links excluded (`speedMbps` is `null` when not reported, as on many VMs) `manageable` is false (with `reason`) when the login cannot become root or the server has no netplan / python3-yaml |
+| `POST` | `/api/servers/:id/network/ip` | edit | Set or change a static IPv4 address. Body `{ interface, address: "a.b.c.d/nn", gateway, dns: [ip] }` (1–3 DNS). Validated: IPv4, prefix 8–32, not the network/broadcast address, gateway inside the subnet and not the address itself, interface present and eligible. Writes netplan, runs `netplan generate`, then applies in ~3 s with a 120 s automatic rollback → `202 { applying: true, rollbackSeconds: 120, interface, address, previous, connectTo }`. `409` when a change is already pending |
+| `GET` | `/api/servers/:id/network/wifi/:iface/password` | edit | The saved password of the Wi-Fi `:iface` is connected to, read as root on demand → `{ interface, ssid, password, open, hashed, source: networkmanager\|netplan\|wpa_supplicant\|null }`. `password` is `null` when the network is open or nothing was found; `hashed: true` means `password` is the 64-hex PSK, not the passphrase. Not cached; every call is logged as `wifi_password_viewed`. `400` when `:iface` is not a wireless adapter or the login cannot become root |
+| `POST` | `/api/servers/:id/network/ip/confirm` | edit | No body: the change waiting for this server is held by the panel, not sent by the browser. Reconnects (to the new address when the stored host was the old one), checks the address is up and disarms the rollback → `{ confirmed: true, host, hostChanged }`. `409 { retry: true }` while the server is not reachable or the change is not applied yet; `410` when nothing is waiting (or `rolledBack: true` when the server already undid it) |
 | `GET` | `/api/servers/:id/users` | view |  |
 | `POST` | `/api/servers/:id/users` | create |  |
 | `PUT` | `/api/servers/:id/users/:name` | edit |  |
@@ -230,7 +234,7 @@ Source: [src/routes/servers.js](../src/routes/servers.js)
 | `POST` | `/api/servers/:id/nginx/ssl` | create | Ask Let's Encrypt for a certificate and let certbot put it into the vhost |
 | `POST` | `/api/servers/:id/nginx/ssl/renew` | create | Renew everything due, or one certificate |
 | `GET` | `/api/servers/:id/nginx/logs` | view | The access and error logs, analysed — with findings and fixes |
-| `POST` | `/api/servers/:id/nginx/logs/analyzer` | create | Add the analyzer's log format (and an empty blocklist) to nginx |
+| `POST` | `/api/servers/:id/nginx/logs/analyzer` | create | Add the analyzer's log format (and an empty blocklist) to nginx. `{ installed, logFile, logrotate, includeAdded }` — `includeAdded: true` when nginx did not read `conf.d` and `include /etc/nginx/conf.d/aj-pilot-*.conf;` was added to the main config's `http {}` block (backed up, `nginx -t`, rolled back on failure). `400` only when the main config has no `http {` line |
 | `DELETE` | `/api/servers/:id/nginx/logs/analyzer` | delete |  |
 | `POST` | `/api/servers/:id/nginx/logs/blocklist` | create |  |
 | `DELETE` | `/api/servers/:id/nginx/logs/blocklist` | delete |  |
@@ -283,7 +287,7 @@ Source: [src/routes/apps.js](../src/routes/apps.js)
 | `GET` | `/api/apps/:id/logs` | view |  |
 | `DELETE` | `/api/apps/:id` | delete | Removing takes a while — stopping containers, deleting the image, Cloudflare, nginx and the certificate for every domain — longer than a pro |
 
-### Catalog installations — `/api/installs` (10)
+### Catalog installations — `/api/installs` (13)
 
 Source: [src/routes/installs.js](../src/routes/installs.js)
 
@@ -292,8 +296,11 @@ Source: [src/routes/installs.js](../src/routes/installs.js)
 | `GET` | `/api/installs/catalog` | view | What can be installed, and the form each one needs; each entry carries `requires` — the services that must be on the server first |
 | `GET` | `/api/installs/requirements` | view | `?server_id=&kind=` → `{ missing: [{ key, label, problem }] }` — the services `kind` needs (catalog `requires`: `docker`, `nginx`) that the server lacks, checked over SSH. `POST /api/installs` refuses the same cases |
 | `GET` | `/api/installs` | view |  |
+| `GET` | `/api/installs/jobs` | view | Installs running in the background, and those finished in the last 30 min. `?server_id=` narrows to one server. `{ jobs: [{ id, kind, label, icon, host, serverId, serverName, installId, name, status: running\|done\|failed, startedAt, finishedAt, lastLine, error, result }] }` — no log text |
+| `GET` | `/api/installs/jobs/:jobId` | view | One job plus its output: `?since=<n>` returns only the log after character `n` — `{ job, log, length }`; `length` is the value to send next time. `404` once it has been dismissed or expired |
+| `POST` | `/api/installs/jobs/:jobId/dismiss` | create | Dismiss a finished job from the list (for everyone in the organisation). `409` while it is still running |
 | `GET` | `/api/installs/:id` | view |  |
-| `POST` | `/api/installs` | create |  |
+| `POST` | `/api/installs` | create | Validates, then starts the install in the background: **`202 { ok: true, job }`** (see `GET /api/installs/jobs`). Bad input still answers `400` at once; `409` when the server already has an installation of that name, or the same service is already being installed there. The outcome — success, version, port, the connection added under Databases, or the error and log — is on the job |
 | `POST` | `/api/installs/:id/refresh` | view | What Docker says about this container right now |
 | `POST` | `/api/installs/:id/action` | create |  |
 | `GET` | `/api/installs/:id/logs` | view |  |

@@ -902,7 +902,7 @@ echo "active=$(systemctl is-active nginx 2>/dev/null || echo unknown)"`;
 
 /* ------------------------------------------------------------- installing */
 
-export async function installNginx(conn, server) {
+export async function installNginx(conn, server, { onOutput = null } = {}) {
   const script = `set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
 if command -v nginx >/dev/null 2>&1; then
@@ -923,7 +923,7 @@ echo "version=$(nginx -v 2>&1 | sed 's#.*nginx/##')"
 echo "active=$(systemctl is-active nginx 2>/dev/null || echo unknown)"
 command -v nginx >/dev/null 2>&1 || exit 9`;
 
-  const result = await rootExec(conn, server, script, { timeout: 10 * 60 * 1000 });
+  const result = await rootExec(conn, server, script, { timeout: 10 * 60 * 1000, onOutput });
   const log = `${result.stdout.split('@@@')[0]}\n${result.stderr}`.trim();
   if (result.code !== 0) throw nginxError('Installing nginx', result);
   return { log, version: (/version=(.*)/.exec(result.stdout) || [])[1]?.trim() || null };

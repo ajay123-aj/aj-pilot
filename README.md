@@ -394,6 +394,102 @@ databases and deployments dead."_ The tab's counter turns red, and a **critical*
 the first time it appears, so a problem that starts while you are reading another part of the page still
 says so. An alert that clears can announce itself again if it comes back.
 
+### IP management (Network tab)
+
+The top of the **Network** tab is **IP management**: every real network card on the machine (loopback,
+Docker, bridges and VPN links are left out), its IPv4 address, and whether that address is **Static** or
+**DHCP**. The card the default route leaves by is marked **Default route** — that is the one the server is
+normally reached on. **Refresh** reads it again.
+
+- When a card already has a static address, it says **Static IP set** with the address, and offers
+  **Change static IP**.
+- When a card gets its address from DHCP (your router hands it out and it can change), it offers
+  **Set static IP**.
+
+Either button opens the same form, filled in with what the card has now: the **IP address** with its
+prefix (for example `192.168.1.50/24`), the **Gateway** and up to three **DNS servers**. To keep the address
+the server already has and simply stop it from changing, open **Set static IP** and save the form as it is.
+The form refuses an address that is not IPv4, a prefix outside 8–32, the network or broadcast address
+itself, and a gateway outside the address's own network.
+
+Saving changes how the server is reached, so the panel protects you from locking yourself out:
+
+1. It keeps a copy of the current network settings on the server, then writes the new ones and checks them
+   before anything is switched over. If the check fails nothing changes and the reason is shown.
+2. The new settings are switched on a few seconds later, and the panel connects to the server again — at the
+   new address if that is the one it uses to reach the server.
+3. If it gets back in within **2 minutes**, the change is kept. If it does not, the server puts the old
+   settings back by itself, so it comes back on the old address.
+
+If the panel reaches the server by the address you changed, the server's saved address in the panel is
+updated to the new one — but only once the panel has actually connected there. Servers reached by a name, a
+public address or through a connector keep their saved address.
+
+What you need:
+
+- An **editor** or **admin** role. Everyone else sees the addresses but no buttons.
+- An SSH login that can become root (root itself, passwordless sudo, or a stored sudo password).
+- A server whose network is set up with **netplan** — every Ubuntu Server release from 18.04 does this. On a
+  machine that uses something else the card still shows Static or DHCP, with a note saying why it cannot be
+  changed here.
+
+On a cloud server the provider normally hands out the address itself; giving it a static one here also stops
+the cloud setup tool from rewriting the network settings at the next boot. Pick an address your router or
+provider will not hand to another machine — one outside the router's DHCP range, or one you have reserved.
+
+### Wi-Fi or Ethernet connection (Network tab)
+
+Below IP management the tab shows how the server is connected, read live with the same **Refresh**. When a
+Wi-Fi adapter is connected you see **Wi-Fi**; when none is (no Wi-Fi adapter, or one that is not connected)
+you see **Ethernet (LAN)** instead.
+
+**Wi-Fi** shows every Wi-Fi adapter on the machine and the network it is connected to:
+
+| Detail          | What it tells you                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------- |
+| Network         | the Wi-Fi name (SSID), with **Connected** or **Not connected**                            |
+| Signal          | strength in dBm and as a bar, labelled Excellent, Good, Fair or Weak                      |
+| Band and channel| 2.4, 5 or 6 GHz, the channel, the frequency and the channel width                         |
+| Link speed      | the current receive and send speed the adapter agreed with the router                     |
+| Security        | for example WPA2 or WPA3, when the server can tell                                        |
+| Password        | hidden as dots; the eye button shows it (editors and admins only)                         |
+| Access point    | the router's hardware address (BSSID)                                                     |
+| IP address      | the address the adapter has, and whether it is static or from DHCP                        |
+
+Weak signal (below −70 dBm) is shown in amber: a server on a weak link drops connections, and a network
+cable is far steadier. The details come from the tools the
+server already has; when one is missing some rows show **—** (security in particular needs NetworkManager or
+a login that can become root). This section only shows the connection — it does not scan for or join
+networks.
+
+**The Wi-Fi password** starts hidden. Click the eye next to it to show it, and again to hide it. The
+password is not sent to your browser until you click, it is read from the server each time, and every look is
+written to the activity log with your name. Only **editors** and **admins** see the eye; other roles see
+"Hidden". To read it, the server's SSH login must be able to become root. Some answers instead of a password:
+
+- **Open network** — the Wi-Fi has no password.
+- **Stored only as a hashed key** — the server keeps a scrambled form of the password (a 64-character key)
+  that cannot be turned back into the words you typed; the key itself is shown.
+- **Not found** — the server has no saved password for this network that the panel can read.
+
+**Ethernet (LAN)** shows one card per wired network card (virtual ones such as Docker are left out):
+
+| Detail          | What it tells you                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------- |
+| Cable           | **Connected** when a cable is plugged in and the link is up, **Unplugged** in red if not  |
+| Speed           | the speed agreed with the switch or router, for example 1 Gbit/s, and full or half duplex |
+| IP address      | the address the card has, and whether it is static or from DHCP                           |
+| Gateway and DNS | shown on the card the default route leaves by                                             |
+| MAC address     | the card's hardware address                                                               |
+| MTU             | the largest packet the card sends, usually 1500                                           |
+| Driver          | the driver the card runs on                                                               |
+| Traffic         | data received and sent since the server last started, and any errors or dropped packets   |
+
+Speeds below 1 Gbit/s on a gigabit network, or half duplex, are shown in amber — usually a worn cable, an old
+switch port or a cable plugged into the wrong socket. Errors are shown in amber too. A Wi-Fi adapter that is
+not connected is mentioned in one line above the cards. On a virtual machine the speed is often not reported
+and shows **—**.
+
 ### What gets collected
 
 | Group      | Details                                                                                                          |
@@ -496,10 +592,35 @@ as _"Nginx is not installed on this server"_ with a button to install it there f
 button stays off until it is. This happens before anything is attempted, not after it fails, and the same
 check guards the API, so it cannot be worked around. Docker and Nginx themselves need nothing first.
 
+**The Nginx Log Analyzer fits itself into your nginx.** It adds its own log format and an IP blocklist
+beside your configuration and checks that nginx really reads them. If your nginx is set up not to read
+the usual folder for extra settings, the analyzer adds one line to the main nginx configuration that
+loads only its own two files — after testing the change and putting everything back if the test fails —
+so you never have to edit the configuration by hand. Your sites and other settings are not touched.
+
 Each service's form covers the version, the container name, the **port**, which Docker network to join, and
 whether it is reachable from anywhere or only from the server itself, plus its own settings — root password
 and an initial database for MySQL, root credentials for MongoDB, a password for Redis, a user, password and virtual host for RabbitMQ, a password for the `elastic` user and the JVM heap for Elasticsearch. Passwords are
 encrypted with the same master key as every other secret and are never returned by the API.
+
+### Watching an install
+
+Pressing **Install** closes the popup straight away — you do not have to wait on it. (A mistake in the
+form, such as a port that is not a number or a name already used on that server, is still shown in the
+popup before anything starts.) The install carries on in the background, and an **Installing** strip
+appears at the top of that server's page, whichever tab you are on, and on the **Installations** page:
+
+- each row shows the service, the server, how long it has been running and the **latest line** the server printed;
+- **Logs** opens the full output and keeps following it while the install runs;
+- when it ends the row turns to **✓ Installed** (with the version, or the port and the connection added under
+  Databases) or **✗ Failed** with the reason — its **Logs** still show everything that happened;
+- **Dismiss** clears a finished row; otherwise it goes away by itself after 30 minutes.
+
+You can leave the page, open another server or start another install meanwhile. The same service cannot be
+installed twice on one server at the same time. Every service in the catalog — Docker, Compose, Nginx, the
+log analyser and every container — works this way. If the panel itself is restarted during an install, the
+server finishes on its own but the panel loses track of it: a container install is then shown as an error,
+so check the server's Docker tab and install again if it is not there.
 
 ### Services that answer on more than one port
 
@@ -1426,6 +1547,8 @@ Copy `.env.example` to `.env` to override any of:
 | `APP_ENCRYPTION_KEY`            | generated     | master key for secret encryption                          |
 | `SSH_CONNECT_TIMEOUT`           | `15000`       | SSH handshake timeout (ms)                                |
 | `SSH_EXEC_TIMEOUT`              | `45000`       | remote command timeout (ms)                               |
+| `SSH_AUTH_COOLDOWN_MINUTES`     | `10`          | after a failed sign-in, wait this long before retrying    |
+| `SSH_MAX_HANDSHAKES_PER_HOST`   | `3`           | SSH connections opened at the same time per server        |
 | `HEALTH_CHECK_ENABLED`          | `true`        | background online/offline sweep                           |
 | `HEALTH_CHECK_INTERVAL_SECONDS` | `5`           | how often every server's SSH port is probed               |
 | `HEALTH_CHECK_TIMEOUT`          | `4000`        | a probe slower than this counts as offline (ms)           |
@@ -1466,6 +1589,17 @@ took to answer (amber from 300 ms), **Checked 3s ago** with the exact time on ho
 ago** — or a red **Cannot sign in** with the reason on hover. The health badge (Normal / Warning /
 Critical) sits alone at the card's top right. And on a server's own
 page, the same line under its name, kept up to date while you are on it.
+
+**Staying clear of fail2ban.** Most servers ban an address after 5 failed SSH sign-ins in 10
+minutes, and the panel signs in on its own several times an hour. So the panel tries one sign-in
+method per attempt, opens no more than 3 SSH connections at once to the same server, and when a
+sign-in fails it **pauses** those credentials for 10 minutes instead of retrying — the server shows
+_"Sign-in failed … the panel will not try these credentials again until HH:MM"_. Fix the password
+or key on the server's form (new credentials are tried at once), or press **Test connection** to
+try right away. If the panel's address was banned before this, unban it on the server:
+`sudo fail2ban-client set sshd unbanip <panel address>`. To make sure it never happens, add the
+panel's address to `ignoreip` in `/etc/fail2ban/jail.d/aj-pilot.local` (under `[sshd]`) and run
+`sudo systemctl restart fail2ban`.
 
 ## API
 
@@ -1526,6 +1660,10 @@ page, the same line under its name, kept up to date while you are on it.
 | `POST`                    | `/api/servers/:id/cron/jobs`                                                                                                       | add a job to a user's crontab                                                                  |
 | `PUT`                     | `/api/servers/:id/cron/jobs`                                                                                                       | change one job, matched on its exact line                                                      |
 | `DELETE`                  | `/api/servers/:id/cron/jobs`                                                                                                       | remove one job                                                                                 |
+| `GET`                     | `/api/servers/:id/network/ip`                                                                                                      | each network card, its IPv4 address, static or DHCP, and connected Wi-Fi                          |
+| `POST`                    | `/api/servers/:id/network/ip`                                                                                                      | set or change a static IP (editor); rolls back by itself unless confirmed within 2 minutes     |
+| `POST`                    | `/api/servers/:id/network/ip/confirm`                                                                                              | reconnect after a change and keep it; updates the saved address when it changed                |
+| `GET`                     | `/api/servers/:id/network/wifi/:iface/password`                                                                                    | the password of the connected Wi-Fi (editor; every look is logged)                             |
 | `GET`                     | `/api/servers/:id/runners`                                                                                                         | the runners on this server as the machine reports them, and any it did not install             |
 | `GET`                     | `/api/servers/:id/stats`                                                                                                           | one live sample: CPU, memory, load, disks, network, containers, alerts                         |
 | `GET`                     | `/api/servers/:id/stats/stream`                                                                                                    | the same, pushed every few seconds over server-sent events                                     |

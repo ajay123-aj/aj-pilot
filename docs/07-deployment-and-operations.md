@@ -100,7 +100,7 @@ The full list with comments is in [`.env.example`](../.env.example). The setting
 | Web | `PORT`, `HOST`, `SITE_URL`, `TRUST_PROXY` | `4000`, `127.0.0.1`, your https URL, `true` behind a proxy |
 | Database | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_POOL_SIZE` | Dedicated user |
 | Secrets | `APP_ENCRYPTION_KEY` | **Always set explicitly**; back it up |
-| SSH | `SSH_CONNECT_TIMEOUT`, `SSH_EXEC_TIMEOUT` | Defaults (15 s / 45 s) |
+| SSH | `SSH_CONNECT_TIMEOUT`, `SSH_EXEC_TIMEOUT`, `SSH_AUTH_COOLDOWN_MINUTES`, `SSH_MAX_HANDSHAKES_PER_HOST` | Defaults (15 s / 45 s / 10 / 3). The last two keep the panel from being banned by a server's fail2ban: credentials that failed are not retried until the cooldown passes, and no more than 3 SSH handshakes run at once per server |
 | Monitoring | `HEALTH_CHECK_*` | Defaults; lower concurrency for very large fleets |
 | Live view | `STATS_MAX_STREAMS`, `STATS_MAX_STREAMS_PER_ORG`, `APP_STATS_STREAMS_PER_ORG`, `STATS_STREAM_MINUTES` | Defaults (8 / 4 / 4 / 15). The server Live tab and every open container page each take one `STATS_MAX_STREAMS` slot |
 | Statistics history | `METRICS_ENABLED`, `METRICS_EVERY_MINUTES`, `METRICS_KEEP_DAYS`, `METRICS_CONCURRENCY` | Defaults (`true` / 5 / 35 / 4); `metric_samples` grows by one row per server and app per sample |

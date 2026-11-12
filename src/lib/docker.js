@@ -367,7 +367,7 @@ export async function removeNetwork(conn, server, name) {
  * flags — restart policy, named volume, published port, network — are the
  * same for every service.
  */
-export async function runContainer(conn, server, spec) {
+export async function runContainer(conn, server, spec, { onOutput = null } = {}) {
   const script = `set -uo pipefail
 if docker ps -a --format '{{.Names}}' | grep -qx ${q(spec.name)}; then
   echo "EXISTS" >&2
@@ -394,7 +394,7 @@ docker logs --tail 40 ${q(spec.name)} 2>&1 | tail -n 40
 # A container that died on startup is a failed install, not a successful one.
 [ "$(docker inspect -f '{{.State.Status}}' ${q(spec.name)} 2>/dev/null)" = "running" ] || exit 9`;
 
-  const result = await rootExec(conn, server, script, { timeout: 15 * 60 * 1000 });
+  const result = await rootExec(conn, server, script, { timeout: 15 * 60 * 1000, onOutput });
   const s = splitSections(result.stdout);
   const state = {};
   for (const line of lines(s.state)) {
@@ -973,7 +973,7 @@ function dockerRunLine(spec) {
 /* --------------------------------------------------- installing docker */
 
 /** Docker itself cannot be a container — this is the one real host install. */
-export async function installEngine(conn, server) {
+export async function installEngine(conn, server, { onOutput = null } = {}) {
   const script = `set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
@@ -999,7 +999,7 @@ echo "version=$(docker --version 2>/dev/null)"
 echo "running=$(docker info >/dev/null 2>&1 && echo yes || echo no)"
 docker info >/dev/null 2>&1 || exit 9`;
 
-  const result = await rootExec(conn, server, script, { timeout: 15 * 60 * 1000 });
+  const result = await rootExec(conn, server, script, { timeout: 15 * 60 * 1000, onOutput });
   const log = `${result.stdout.split('@@@')[0]}\n${result.stderr}`.trim();
   if (result.code !== 0) {
     const err = new Error(explainHostInstall('Docker', result, log));
@@ -1010,7 +1010,7 @@ docker info >/dev/null 2>&1 || exit 9`;
 }
 
 /** The compose v2 plugin, so `docker compose` works. */
-export async function installCompose(conn, server) {
+export async function installCompose(conn, server, { onOutput = null } = {}) {
   const script = `set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
@@ -1032,7 +1032,7 @@ echo '@@@state'
 echo "version=$(docker compose version --short 2>/dev/null)"
 docker compose version >/dev/null 2>&1 || exit 9`;
 
-  const result = await rootExec(conn, server, script, { timeout: 10 * 60 * 1000 });
+  const result = await rootExec(conn, server, script, { timeout: 10 * 60 * 1000, onOutput });
   const log = `${result.stdout.split('@@@')[0]}\n${result.stderr}`.trim();
   if (result.code !== 0) {
     const err = new Error(explainHostInstall('Docker Compose', result, log));
