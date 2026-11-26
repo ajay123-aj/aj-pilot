@@ -13,7 +13,7 @@ import {
   requireDocker, DockerMissingError, containerAction, containerLogs, containerDetails, removeAnyContainer, CONTAINER_ACTIONS,
   followLogs, containerCompose, prepareContainerBackup, prepareVolumeArchive, validateVolumeName,
 } from '../lib/docker.js';
-import { collectLiveStats, collectContainerStats, collectAllContainerStats, collectMemoryUsage, appUsage, readNetCounters, netSpeed } from '../lib/liveStats.js';
+import { collectLiveStats, collectContainerStats, collectAllContainerStats, collectMemoryUsage, appUsage, readNetCounters, netSpeed, runSpeedTest } from '../lib/liveStats.js';
 import { metricSeries, latestLevels } from '../lib/metrics.js';
 import { runnerState } from '../lib/runnerInstall.js';
 import { collectSummary, collectTabCounts } from '../lib/serverSummary.js';
@@ -900,6 +900,63 @@ serversRouter.get('/:id/network/wifi/:iface/password', requirePermission('edit')
     `${req.user.name} viewed the Wi-Fi password of ${result.ssid || req.params.iface} on ${row.name}`);
   return result;
 }));
+
+/**
+ * Internet speed test, run on the server against speed.cloudflare.com: what the
+ * line can do, as opposed to the traffic the speed stream shows. One at a time
+ * per server — two at once would each measure half the line.
+ */
+const speedTests = new Set(); // server ids with a test running
+serversRouter.post('/:id/network/speedtest', requirePermission('edit'), (req, res, next) => {
+  const key = String(req.params.id);
+  if (speedTests.has(key)) return res.status(409).json({ error: 'A speed test is already running on this server. Wait for it to finish.' });
+  speedTests.add(key);
+  res.on('close', () => speedTests.delete(key));
+  next();
+}, async (req, res, next) => {
+  const logTest = async (row, test) => {
+    const fmt = (v) => (v === null ? '—' : `${v} Mbps`);
+    await logActivity('server', row.id, 'network_speed_test',
+      `${req.user.name} ran a speed test on ${row.name}: download ${fmt(test.downloadMbps)}, upload ${fmt(test.uploadMbps)}`);
+  };
+
+  // Plain JSON: one answer at the end.
+  if (req.query.stream !== '1') {
+    return serverRoute(async (conn, row) => {
+      const test = await runSpeedTest(conn);
+      await logTest(row, test);
+      return { test };
+    })(req, res, next);
+  }
+
+  // Streamed: one JSON object per line while the test runs, so the gauge moves.
+  let row;
+  try {
+    row = await getRow(req.params.id, req.orgId);
+  } catch (err) {
+    return next(err);
+  }
+  if (!row) return res.status(404).json({ error: 'Server not found' });
+
+  res.writeHead(200, {
+    'Content-Type': 'application/x-ndjson; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    'X-Accel-Buffering': 'no',
+  });
+  res.flushHeaders?.();
+  let open = true;
+  res.on('close', () => { open = false; });
+  const send = (obj) => { if (open) res.write(`${JSON.stringify(obj)}\n`); };
+
+  try {
+    const test = await withConnection(connectionFromRow(row), (conn) => runSpeedTest(conn, send));
+    await logTest(row, test);
+    send({ type: 'result', test });
+  } catch (err) {
+    send({ type: 'error', error: err.message });
+  }
+  res.end();
+});
 
 /**
  * The change each server is waiting to have confirmed, kept here rather than

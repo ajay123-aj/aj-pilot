@@ -261,7 +261,7 @@ rail stays put as you scroll a long panel, and folds into a scrolling row of tab
 | Live      | what the machine is doing right now, refreshed every few seconds — [The live view](#the-live-view)          |
 | Overview  | what is on this server, counted, then the headline tiles, host identity and CPU, memory and swap            |
 | Storage   | filesystems, block devices, inode usage                                                                     |
-| Network   | live download and upload speed, public IP, gateway and DNS, interfaces, every listening port                |
+| Network   | speed test and live traffic, public IP,   gateway and DNS, interfaces, every listening port                |
 | Processes | top processes by CPU and by memory, who is logged in                                                        |
 | System    | host MySQL, pending updates, security posture, installed tooling, nginx sites and cron                      |
 | Apps      | the custom services deployed onto this server, as full cards — [Custom services](#custom-services)          |
@@ -394,10 +394,38 @@ databases and deployments dead."_ The tab's counter turns red, and a **critical*
 the first time it appears, so a problem that starts while you are reading another part of the page still
 says so. An alert that clears can announce itself again if it comes back.
 
-### Live network speed (Network tab)
+### Speed test (Network tab)
 
-The top of the **Network** tab shows how fast the server is sending and receiving data right now, refreshed
-every 2 seconds while you are on the tab:
+The top of the **Network** tab has a **Speed test** card. Click **Run speed test** to measure how fast the
+server's internet connection is: the same kind of number a speed-test website gives you, so you can compare
+it with your network plan (for example about 98 Mbps on a 100 Mbps plan).
+
+The test **starts by itself** when you open the **Network** tab (once per server each time you load the
+panel; switching tabs does not run it again). Click the round **GO** button to run it again. The test runs on
+the server itself and takes about 25 seconds. While it runs,
+the button turns into a speedometer gauge and the big numbers count live, just like a speed-test website:
+first the ping, then **download**, then **upload**. When it finishes it shows:
+
+| Result   | What it tells you                                                 |
+| -------- | ----------------------------------------------------------------- |
+| Download | how fast the server can receive data from the internet, in Mbps   |
+| Upload   | how fast the server can send data to the internet, in Mbps        |
+| Ping     | round trip to the test server in milliseconds: at rest, during download and during upload (a big jump while busy means the line gets congested) |
+| Details  | connections used (Multi), your internet provider and the server's public IP, and the test server location |
+
+Good to know:
+
+- Only **editors** and **admins** run tests (automatically or with GO); other roles see GO greyed out.
+- A test uses real data (about 125 MB each way on a 100 Mbps line), so on a metered connection keep in mind that
+  every time you load the panel and open the Network tab, one test runs. Anything else busy on the server's network at the same time makes the result lower.
+- The server needs `curl` installed (servers prepared with the setup script already have it).
+- Each test is written to the activity log.
+
+### Current network traffic (Network tab)
+
+Below the speed test the tab shows how much data the server is sending and receiving **right now**,
+refreshed every 2 seconds while you are on the tab. This is what the server is using, not what the line can
+do: an idle server shows close to 0 Mbps even on a fast connection. Use **Run speed test** for that.
 
 | Tile     | What it tells you                                                                             |
 | -------- | --------------------------------------------------------------------------------------------- |
@@ -408,8 +436,7 @@ Each tile has a small chart of the last 2 minutes and the highest speed seen in 
 every network card shows its own download and upload speed. Traffic between Docker containers and on VPN
 links is left out, so the totals are what really goes in and out of the machine.
 
-This is the traffic the server is actually carrying, not a speed test: an idle server shows close to zero.
-The speed stops updating when you open another tab and starts again when you come back. If too many live
+The traffic view stops updating when you open another tab and starts again when you come back. If too many live
 views are open at once, the tab says so — close another live view and try again.
 
 ### IP management (Network tab)
@@ -1679,6 +1706,7 @@ panel's address to `ignoreip` in `/etc/fail2ban/jail.d/aj-pilot.local` (under `[
 | `PUT`                     | `/api/servers/:id/cron/jobs`                                                                                                       | change one job, matched on its exact line                                                      |
 | `DELETE`                  | `/api/servers/:id/cron/jobs`                                                                                                       | remove one job                                                                                 |
 | `GET`                     | `/api/servers/:id/network/ip`                                                                                                      | each network card, its IPv4 address, static or DHCP, and connected Wi-Fi                          |
+| `POST`                    | `/api/servers/:id/network/speedtest`                                                                                               | internet speed test run on the server (editor): download, upload, latency                      |
 | `GET`                     | `/api/servers/:id/network/speed/stream`                                                                                            | live download and upload speed, pushed every 2 seconds over server-sent events                 |
 | `POST`                    | `/api/servers/:id/network/ip`                                                                                                      | set or change a static IP (editor); rolls back by itself unless confirmed within 2 minutes     |
 | `POST`                    | `/api/servers/:id/network/ip/confirm`                                                                                              | reconnect after a change and keep it; updates the saved address when it changed                |

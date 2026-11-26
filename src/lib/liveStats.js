@@ -722,3 +722,209 @@ function formatBytes(n) {
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; }
   return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
+
+/* -------------------------------------------------------- speed test */
+
+/*
+ * What the server's internet line can do, measured from the server itself
+ * against Cloudflare's public speed-test service — the number a speed-test
+ * website shows, as opposed to the traffic the Network tab streams. Each
+ * phase runs 4 connections at once for at most 10 s; a fast line is cut off
+ * by --max-time, which is expected, and curl still prints how much it moved.
+ */
+const SPEED_HOST = 'https://speed.cloudflare.com';
+const SPEED_SECONDS = 10;
+const SPEED_STREAMS = 4;
+const SPEED_PIECE = 25000000; // bytes per request; Cloudflare refuses __down of 100 MB or more
+
+/*
+ * POSIX sh, so it runs whatever the login shell is. While a phase's curls run
+ * it prints a tick of the interface byte counters every 0.5 s, which is what
+ * moves the gauge; each curl's own result goes to a file read at the end.
+ */
+export const SPEED_TEST_SCRIPT = `export LC_ALL=C
+command -v curl >/dev/null 2>&1 || { echo '@@@nocurl'; exit 0; }
+T=$(mktemp -d) || exit 1
+trap 'rm -rf "$T"' EXIT
+DEV=$(ip route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}')
+ctr() {
+  awk -v d="$DEV" 'NR > 2 { sub(/:/, " "); if ((d != "" && $1 == d) || (d == "" && $1 != "lo")) { rx += $2; tx += $10 } } END { printf "%.0f %.0f", rx, tx }' /proc/net/dev
+}
+# One connection: 25 MB pieces back to back until the phase's deadline.
+# Cloudflare refuses a single download of 100 MB or more (403), hence pieces.
+# Any failure but the time-out (28) stops it, so a refused request cannot spin.
+worker() {
+  end=$(( $(date +%s) + ${SPEED_SECONDS} ))
+  while :; do
+    left=$(( end - $(date +%s) ))
+    [ "$left" -le 0 ] && break
+    if [ "$1" = down ]; then
+      curl -sf -o /dev/null --max-time "$left" -w '%{size_download} %{time_total}\\n' '${SPEED_HOST}/__down?bytes=${SPEED_PIECE}' >>"$2" 2>/dev/null
+    else
+      head -c ${SPEED_PIECE} /dev/zero | curl -sf -o /dev/null --max-time "$left" -X POST -T - -H 'Content-Type: application/octet-stream' -w '%{size_upload} %{time_total}\\n' '${SPEED_HOST}/__up' >>"$2" 2>/dev/null
+    fi
+    rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 28 ] || break
+  done
+}
+# Each connection's pieces → one "bytes seconds" line.
+sum_files() {
+  for f in "$@"; do
+    [ -s "$f" ] && awk '{ b += $1; t += $2 } END { printf "%.0f %.3f\\n", b, t }' "$f"
+  done
+}
+run_phase() {
+  P=''
+  for i in $(seq ${SPEED_STREAMS}); do
+    : >"$T/$1.$i"
+    worker "$1" "$T/$1.$i" &
+    P="$P $!"
+  done
+  # Ping while the line is busy: one probe every 2 s for as long as the phase runs.
+  ( while :; do
+      curl -s -o /dev/null --max-time 3 -w '%{time_namelookup} %{time_connect}\\n' '${SPEED_HOST}/__down?bytes=0' >>"$T/$1.lat" 2>/dev/null
+      sleep 2
+    done ) &
+  L=$!
+  while :; do
+    alive=''
+    for p in $P; do kill -0 "$p" 2>/dev/null && alive=1; done
+    [ -z "$alive" ] && break
+    echo "@@tick $1 $(cut -d' ' -f1 /proc/uptime) $(ctr)"
+    sleep 0.5
+  done
+  kill "$L" 2>/dev/null
+  wait
+}
+echo '@@@meta'
+curl -s --max-time 5 '${SPEED_HOST}/meta' 2>/dev/null
+echo
+echo '@@@ping'
+for i in 1 2 3; do
+  curl -s -o /dev/null --max-time 5 -w '%{time_namelookup} %{time_connect}\\n' '${SPEED_HOST}/__down?bytes=0'
+done
+echo '@@@pingend'
+run_phase down
+run_phase up
+echo '@@@down'
+sum_files "$T"/down.[0-9]*
+echo '@@@up'
+sum_files "$T"/up.[0-9]*
+echo '@@@downlat'
+cat "$T"/down.lat 2>/dev/null
+echo '@@@uplat'
+cat "$T"/up.lat 2>/dev/null
+echo '@@@done'`;
+
+/** One phase's lines of "bytes seconds" → total bytes and Mbps over the longest connection. */
+function speedPhase(text) {
+  let total = 0;
+  let longest = 0;
+  for (const line of lines(text)) {
+    const [b, t] = line.split(/\s+/).map(Number);
+    if (!Number.isFinite(b) || !Number.isFinite(t)) continue;
+    total += b;
+    longest = Math.max(longest, t);
+  }
+  return { bytes: total, mbps: total > 0 && longest > 0 ? Math.round(((total * 8) / longest / 1e6) * 100) / 100 : null };
+}
+
+/** Cloudflare's /meta answer: who the server looks like from outside. Anything missing is null. */
+function speedMeta(text) {
+  let m = {};
+  try {
+    const parsed = JSON.parse(String(text || '').trim() || '{}');
+    if (parsed && typeof parsed === 'object') m = parsed;
+  } catch { /* no answer, or not JSON: show the test without the details */ }
+  const str = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : null);
+  return {
+    isp: str(m.asOrganization),
+    publicIp: str(m.clientIp),
+    serverColo: str(m.colo),
+    serverCity: str(m.city),
+    serverCountry: str(m.country),
+  };
+}
+
+/** Median TCP connect time in ms from the ping lines ("dns connect" in seconds), or null. */
+function latencyOf(text) {
+  const pings = lines(text)
+    .map((l) => l.split(/\s+/).map(Number))
+    .filter(([dns, connect]) => Number.isFinite(dns) && Number.isFinite(connect) && connect > 0)
+    .map(([dns, connect]) => (connect - dns) * 1000)
+    .sort((x, y) => x - y);
+  return pings.length ? Math.round(pings[Math.floor(pings.length / 2)] * 10) / 10 : null;
+}
+
+/** The script's output → the result the Network tab shows. Tick lines only feed the gauge. */
+export function parseSpeedTest(stdout) {
+  const s = splitSections(String(stdout || '').split('\n').filter((l) => !l.startsWith('@@tick')).join('\n'));
+  if (s.nocurl !== undefined) throw new Error('curl is not installed on this server, so the speed test cannot run. Install it (apt install curl) and try again.');
+  if (s.done === undefined) throw new Error('The speed test did not finish on this server.');
+
+  const latencyMs = latencyOf(s.ping);
+  const down = speedPhase(s.down);
+  const up = speedPhase(s.up);
+
+  const problems = [];
+  if (latencyMs === null) problems.push('Could not reach speed.cloudflare.com from this server.');
+  if (down.mbps === null) problems.push('No data was downloaded.');
+  if (up.mbps === null) problems.push('No data was uploaded.');
+
+  return {
+    at: new Date().toISOString(),
+    provider: 'Cloudflare (speed.cloudflare.com)',
+    connections: SPEED_STREAMS,
+    latencyMs,
+    latencyDownloadMs: latencyOf(s.downlat),
+    latencyUploadMs: latencyOf(s.uplat),
+    ...speedMeta(s.meta),
+    downloadMbps: down.mbps,
+    uploadMbps: up.mbps,
+    downloadBytes: down.bytes,
+    uploadBytes: up.bytes,
+    problems,
+  };
+}
+
+/**
+ * Run the test. `onProgress` (optional) hears, as the script runs:
+ * { type: 'phase', phase }, { type: 'latency', latencyMs } and
+ * { type: 'progress', phase, mbps } about twice a second.
+ */
+export async function runSpeedTest(conn, onProgress = null) {
+  let partial = '';
+  let pingText = '';
+  let inPing = false;
+  let phase = null;
+  let last = null; // { t, rx, tx } of the previous tick in this phase
+  const tell = (event) => { try { onProgress?.(event); } catch { /* a listener's problem is not the test's */ } };
+
+  const onLine = (line) => {
+    if (line === '@@@ping') { inPing = true; tell({ type: 'phase', phase: 'latency' }); return; }
+    if (line === '@@@pingend') { inPing = false; tell({ type: 'latency', latencyMs: latencyOf(pingText) }); return; }
+    if (inPing) { pingText += `${line}\n`; return; }
+    const m = /^@@tick (down|up) ([\d.]+) (\d+) (\d+)$/.exec(line);
+    if (!m) return;
+    const tick = { t: Number(m[2]), rx: Number(m[3]), tx: Number(m[4]) };
+    const name = m[1] === 'down' ? 'download' : 'upload';
+    if (name !== phase) { phase = name; last = null; tell({ type: 'phase', phase }); }
+    if (last && tick.t > last.t) {
+      const moved = name === 'download' ? tick.rx - last.rx : tick.tx - last.tx;
+      tell({ type: 'progress', phase, mbps: Math.max(0, Math.round(((moved * 8) / (tick.t - last.t) / 1e6) * 100) / 100) });
+    }
+    last = tick;
+  };
+
+  const command = `sh -c "$(echo ${Buffer.from(SPEED_TEST_SCRIPT, 'utf8').toString('base64')} | base64 -d)"`;
+  const result = await exec(conn, command, {
+    timeout: 60000,
+    onOutput: (chunk) => {
+      partial += chunk;
+      const parts = partial.split('\n');
+      partial = parts.pop();
+      for (const l of parts) onLine(l.trim());
+    },
+  });
+  return parseSpeedTest(result.stdout);
+}

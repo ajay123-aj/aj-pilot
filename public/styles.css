@@ -883,6 +883,59 @@ td .badge { vertical-align: middle; }
 /* The Network tab's live speed: download and upload side by side. */
 #netspeed-panel .live-kpis.netspeed-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #netspeed-panel { margin-bottom: 20px; }
+/* Speed test card: a round GO button (the gauge while testing), big Mbps figures, ping row, details. */
+.st-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 24px 28px 18px; }
+.st-top { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; align-items: center; }
+.st-left { display: flex; justify-content: center; align-items: center; min-height: 170px; }
+.st-go {
+  width: 160px; height: 160px; border-radius: 50%; border: 2px solid var(--accent); background: transparent;
+  color: var(--text); font: inherit; font-size: 34px; font-weight: 500; letter-spacing: .04em; cursor: pointer;
+  box-shadow: 0 0 0 0 var(--accent-ring); transition: box-shadow .25s, background .25s, transform .15s;
+}
+.st-go:hover:not(:disabled) { background: var(--accent-soft); box-shadow: 0 0 0 10px var(--accent-ring); }
+.st-go:active:not(:disabled) { transform: scale(.97); }
+.st-go:disabled { opacity: .5; cursor: not-allowed; }
+.st-main { min-width: 0; }
+.st-heads { display: flex; flex-wrap: wrap; gap: 12px 56px; }
+.st-col { min-width: 0; }
+.st-label { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; letter-spacing: .03em; color: var(--text); }
+.st-label span { color: var(--muted); font-weight: 500; }
+.st-num { font-size: 64px; font-weight: 300; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; margin: 4px 0 0 26px; }
+.st-num.live { color: var(--accent); }
+.st-ping { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; margin-top: 16px; font-size: 16px; }
+.st-ping > span { display: inline-flex; align-items: center; gap: 7px; }
+.st-ping b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.st-ping-l { color: var(--text-2); }
+.st-ping-l span { color: var(--muted); }
+.st-ic { width: 20px; height: 20px; flex: none; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.st-ic-down { stroke: var(--accent); }
+.st-ic-up { stroke: var(--ok); }
+.st-ic-idle { stroke: var(--warn); }
+.st-rows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 20px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+.st-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.st-row-ic { width: 44px; height: 44px; flex: none; padding: 10px; border: 1px solid var(--line); border-radius: 50%; fill: none; stroke: var(--text-2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.st-row-title { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-row-sub { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-foot { margin: 14px 0 0; }
+/* The gauge, in the GO button's place while a test runs. */
+.sg-dial { position: relative; text-align: center; width: 100%; max-width: 220px; }
+.sg-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.sg-track, .sg-fill { fill: none; stroke-width: 14; stroke-linecap: round; }
+.sg-track { stroke: var(--surface-3); }
+.sg-fill { stroke: var(--accent); transition: stroke-dasharray .45s ease-out, stroke .3s; }
+.sg-fill.up { stroke: var(--ok); }
+.sg-needle { transform-box: view-box; transform-origin: 100px 100px; transform: rotate(-90deg); transition: transform .45s ease-out; }
+.sg-needle line { stroke: var(--text); stroke-width: 3; stroke-linecap: round; }
+.sg-needle circle { fill: var(--text); }
+.sg-scale { fill: var(--muted); font-size: 9px; font-weight: 600; }
+.sg-phase { color: var(--text-2); font-size: 13px; font-weight: 600; margin-top: 4px; }
+@media (max-width: 900px) { .st-rows { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) {
+  .st-top { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .st-card { padding: 18px 16px 14px; }
+  .st-num { font-size: 46px; margin-left: 0; }
+  .st-heads { gap: 12px 32px; }
+}
 @media (max-width: 520px) { #netspeed-panel .live-kpis.netspeed-kpis { grid-template-columns: minmax(0, 1fr); } }
 .live-kpi {
   display: flex; flex-direction: column; min-width: 0;

@@ -3407,20 +3407,216 @@ function stopNetSpeed() {
   }
 }
 
+/*
+ * Internet speed test: what the server's line can do (the number a speed-test
+ * website gives), run on the server against Cloudflare. The last result is
+ * kept per server while the page is open; one test runs at a time.
+ */
+const speedTestResults = new Map(); // serverId → { test } or { error }
+const speedTestsRunning = new Set(); // serverIds
+
+/** A speed in Mbps with two decimals, as speed-test websites show it. */
+const mbps2 = (v) => (v === null || v === undefined || Number.isNaN(v) ? '—' : Number(v).toFixed(2));
+const ms0 = (v) => (v === null || v === undefined ? '—' : String(Math.round(v)));
+
+/** Small round icons for the result: download, upload, idle ping, and the detail rows. */
+const ST_ICONS = {
+  down: '<path d="M12 7v10M7.5 12.5 12 17l4.5-4.5" />',
+  up: '<path d="M12 17V7M7.5 11.5 12 7l4.5 4.5" />',
+  idle: '<path d="M8 10h8M8 14h8" />',
+};
+const stIcon = (kind) => `<svg class="st-ic st-ic-${kind}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" />${ST_ICONS[kind]}</svg>`;
+const ST_ROW_ICONS = {
+  connections: '<path d="M5 8h11M13 5l3 3-3 3M5 12h11M13 9l3 3M5 16h11M13 13l3 3-3 3" />',
+  isp: '<circle cx="12" cy="9" r="3.2" /><path d="M6 18c1.2-3 3.4-4.5 6-4.5s4.8 1.5 6 4.5" />',
+  server: '<rect x="6" y="5" width="12" height="5" rx="1" /><rect x="6" y="12" width="12" height="5" rx="1" /><path d="M9 7.5h.01M9 14.5h.01" />',
+};
+const stRow = (kind, title, sub) => `<div class="st-row">
+    <svg class="st-row-ic" viewBox="0 0 24 24" aria-hidden="true">${ST_ROW_ICONS[kind]}</svg>
+    <div><div class="st-row-title">${title}</div><div class="st-row-sub">${sub}</div></div>
+  </div>`;
+
+function drawSpeedTest() {
+  const box = $('#speedtest-card');
+  if (!box) return;
+  const id = String(currentServerId);
+  const running = speedTestsRunning.has(id);
+  const last = speedTestResults.get(id);
+  const t = running ? null : last?.test;
+  const cable = (ipCache?.ethernet || []).find((e) => e.interface === ipCache?.gateway?.dev && e.speedMbps);
+  const may = canDo('edit');
+
+  // Left: the round GO button, which becomes the gauge while a test runs.
+  const left = running
+    ? `<div class="sg-dial">
+        <svg viewBox="0 0 200 118" class="sg-svg" role="img" aria-label="Live speed">
+          <path class="sg-track" d="M20,100 A80,80 0 0 1 180,100" pathLength="100" />
+          <path class="sg-fill" id="sg-fill" d="M20,100 A80,80 0 0 1 180,100" pathLength="100" stroke-dasharray="0 100" />
+          <g class="sg-needle" id="sg-needle"><line x1="100" y1="100" x2="100" y2="34" /><circle cx="100" cy="100" r="6" /></g>
+          <text x="20" y="116" class="sg-scale" text-anchor="middle">0</text>
+          <text x="180" y="116" class="sg-scale" text-anchor="middle" id="sg-max">100</text>
+        </svg>
+        <div class="sg-phase" id="sg-phase">Connecting…</div>
+      </div>`
+    : `<button class="st-go" data-speedtest="1" ${may ? '' : 'disabled title="Only editors and admins can run a speed test"'}>GO</button>`;
+
+  const details = t ? `<div class="st-rows">
+      ${stRow('connections', 'Connections', `Multi <span class="muted">(${t.connections || 4})</span>`)}
+      ${stRow('isp', esc(t.isp || 'Internet provider'), t.publicIp ? esc(t.publicIp) : '—')}
+      ${stRow('server', `Cloudflare${t.serverColo ? ` · ${esc(t.serverColo)}` : ''}`,
+        esc([t.serverCity, t.serverCountry].filter(Boolean).join(', ') || 'speed.cloudflare.com'))}
+    </div>` : '';
+
+  const foot = t
+    ? `${t.problems.length ? `<div class="msg warn" style="margin:12px 0 0">${t.problems.map(esc).join(' ')}</div>` : ''}
+       <p class="muted small st-foot">Tested ${new Date(t.at).toLocaleString()}${cable ? ` · network card ${esc(cable.interface)} is linked at ${linkSpeed(cable.speedMbps)}` : ''} · uses real data (about 125 MB each way on a 100 Mbps line).</p>`
+    : last?.error && !running
+      ? `<div class="msg err" style="margin:12px 0 0">${esc(last.error)}</div>`
+      : `<p class="muted small st-foot">${running ? 'About 25 seconds. Other traffic on the server lowers the result.'
+        : `Measures how fast this server's internet connection is — the same number a speed-test website gives, to compare with your network plan. Uses real data (about 125 MB each way on a 100 Mbps line).${may ? ' Press GO to start.' : ' Only editors and admins can start a test.'}`}</p>`;
+
+  box.innerHTML = `<div class="section-head"><h2>Speed test</h2></div>
+    <div class="st-card">
+      <div class="st-top">
+        <div class="st-left">${left}</div>
+        <div class="st-main">
+          <div class="st-heads">
+            <div class="st-col">
+              <div class="st-label">${stIcon('down')} DOWNLOAD <span>Mbps</span></div>
+              <div class="st-num" id="st-down">${t ? mbps2(t.downloadMbps) : '—'}</div>
+            </div>
+            <div class="st-col">
+              <div class="st-label">${stIcon('up')} UPLOAD <span>Mbps</span></div>
+              <div class="st-num" id="st-up">${t ? mbps2(t.uploadMbps) : '—'}</div>
+            </div>
+          </div>
+          <div class="st-ping">
+            <span class="st-ping-l">Ping <span>ms</span></span>
+            <span title="Idle — nothing else on the line">${stIcon('idle')} <b id="st-ping-idle">${t ? ms0(t.latencyMs) : '—'}</b></span>
+            <span title="While downloading">${stIcon('down')} <b id="st-ping-down">${t ? ms0(t.latencyDownloadMs) : '—'}</b></span>
+            <span title="While uploading">${stIcon('up')} <b id="st-ping-up">${t ? ms0(t.latencyUploadMs) : '—'}</b></span>
+          </div>
+        </div>
+      </div>
+      ${details}
+      ${foot}
+    </div>`;
+  if (running) updateSpeedGauge();
+}
+
+/*
+ * While a test runs, like a speed-test website: the needle and the big numbers
+ * follow the live Mbps the server reports about twice a second. Drawn once,
+ * then only attributes and text change, so the needle glides.
+ */
+const speedLive = new Map(); // serverId → { phase, mbps, latencyMs, down: [mbps], up: [mbps], max }
+const GAUGE_STEPS = [100, 250, 500, 1000, 2500, 5000, 10000];
+const speedAvg = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
+
+function updateSpeedGauge() {
+  const s = speedLive.get(String(currentServerId));
+  const fill = $('#sg-fill');
+  if (!s || !fill) return;
+  const moving = s.phase === 'download' || s.phase === 'upload';
+  const value = moving ? s.mbps : 0;
+  const share = Math.max(0, Math.min(1, value / s.max));
+  fill.setAttribute('stroke-dasharray', `${(share * 100).toFixed(2)} 100`);
+  fill.classList.toggle('up', s.phase === 'upload');
+  $('#sg-needle').style.transform = `rotate(${(-90 + share * 180).toFixed(1)}deg)`;
+  $('#sg-max').textContent = s.max >= 1000 ? `${s.max / 1000}G` : String(s.max);
+  $('#sg-phase').textContent = { latency: 'Measuring ping…', download: '↓ Download', upload: '↑ Upload' }[s.phase] || 'Connecting…';
+
+  // The phase being measured shows the live speed; a finished one its average so far.
+  const down = s.phase === 'download' ? s.mbps : speedAvg(s.down);
+  const up = s.phase === 'upload' ? s.mbps : speedAvg(s.up);
+  const d = $('#st-down');
+  const u = $('#st-up');
+  if (d) { d.textContent = down === null ? '—' : mbps2(down); d.classList.toggle('live', s.phase === 'download'); }
+  if (u) { u.textContent = up === null ? '—' : mbps2(up); u.classList.toggle('live', s.phase === 'upload'); }
+  const p = $('#st-ping-idle');
+  if (p) p.textContent = ms0(s.latencyMs);
+}
+
+function onSpeedEvent(id, ev) {
+  const s = speedLive.get(id);
+  if (!s) return;
+  if (ev.type === 'phase') { s.phase = ev.phase; s.mbps = 0; }
+  if (ev.type === 'latency') s.latencyMs = ev.latencyMs;
+  if (ev.type === 'progress') {
+    s.mbps = ev.mbps;
+    (ev.phase === 'upload' ? s.up : s.down).push(ev.mbps);
+    // The scale only ever stretches during a test, so the needle never jumps back.
+    s.max = Math.max(s.max, GAUGE_STEPS.find((v) => v >= ev.mbps) || GAUGE_STEPS[GAUGE_STEPS.length - 1]);
+  }
+  if (String(currentServerId) === id) updateSpeedGauge();
+}
+
+async function runSpeedTest() {
+  const id = String(currentServerId);
+  if (speedTestsRunning.has(id)) return;
+  speedTestsRunning.add(id);
+  speedLive.set(id, { phase: null, mbps: 0, latencyMs: null, down: [], up: [], max: GAUGE_STEPS[0] });
+  drawSpeedTest();
+  try {
+    const res = await fetch(`/api/servers/${id}/network/speedtest?stream=1`, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `Speed test failed (${res.status})`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let test = null;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split('\n');
+      buffer = parts.pop();
+      for (const line of parts) {
+        if (!line.trim()) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === 'result') test = ev.test;
+        else if (ev.type === 'error') throw new Error(ev.error);
+        else onSpeedEvent(id, ev);
+      }
+    }
+    if (!test) throw new Error('The speed test ended without a result. Try again.');
+    speedTestResults.set(id, { test });
+  } catch (err) {
+    speedTestResults.set(id, { error: err.message });
+  } finally {
+    speedTestsRunning.delete(id);
+    speedLive.delete(id);
+    if (String(currentServerId) === id) drawSpeedTest();
+  }
+}
+
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-speedtest]')) runSpeedTest();
+});
+
 function startNetSpeed() {
   const box = $('#netspeed-panel');
   if (!box) return;
   stopNetSpeed();
   netSpeedHistory = [];
-  box.innerHTML = `<div class="section-head">
-      <h2>Network speed</h2>
+  box.innerHTML = `<div id="speedtest-card"></div>
+    <div class="section-head" style="margin-top:20px">
+      <h2>Current traffic</h2>
       <div class="section-tools" id="netspeed-state"></div>
     </div>
+    <p class="muted small" style="margin:0 0 10px">What the server is sending and receiving right now — not what the line can do. An idle server shows close to 0; run a speed test above to measure the connection.</p>
     <div class="live-kpis netspeed-kpis">
       ${liveKpi('down', 'Download', 'netspeed')}
       ${liveKpi('up', 'Upload', 'netspeed')}
     </div>
     <div id="netspeed-ifaces"></div>`;
+  drawSpeedTest();
+  // The speed test starts by itself the first time this server's Network tab is
+  // opened in this page session; GO runs it again. Editors only (it costs data).
+  const sid = String(currentServerId);
+  if (canDo('edit') && !speedTestResults.has(sid) && !speedTestsRunning.has(sid)) runSpeedTest();
   setLiveState('connecting', 'Opening a session on the server…', '#netspeed-state');
 
   const stream = new EventSource(`/api/servers/${currentServerId}/network/speed/stream?every=2000`);
@@ -3527,6 +3723,8 @@ function drawIp() {
     <p class="muted small" style="margin:8px 0 0">Gateway ${ip.gateway ? `<code>${esc(ip.gateway.via)}</code> via ${esc(ip.gateway.dev)}` : '—'}
       · DNS ${ip.dns.length ? ip.dns.map((d) => `<code>${esc(d)}</code>`).join(' ') : '—'}</p>
     ${drawWifi(ip)}`;
+  // The speed test card names the network card's link speed once it is known.
+  drawSpeedTest();
 }
 
 const linkSpeed = (mbps) => (mbps >= 1000 ? `${+(mbps / 1000).toFixed(1)} Gbit/s` : `${mbps} Mbit/s`);
