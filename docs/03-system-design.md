@@ -269,6 +269,23 @@ The tier-1 TCP probe never signs in, so fail2ban's default `normal` mode ignores
 
 `GET /api/servers/:id/stats/stream` is a Server-Sent Events stream backed by one SSH session that samples `/proc` twice, one second apart, and computes rates on the machine itself. It is capped at `STATS_MAX_STREAMS` concurrent streams and `STATS_STREAM_MINUTES` per stream; the browser reconnects after that.
 
+**Network speed (Network tab).** `GET /api/servers/:id/network/speed/stream` is a lighter SSE stream for the Network tab: one SSH session that, every `?every=` ms (default 2000), runs only `cat /proc/net/dev; cat /proc/uptime` unprivileged. `liveStats.readNetCounters()` parses the per-interface byte counters and `liveStats.netSpeed(prev, next)` divides the difference by the machine's own uptime difference, so SSH latency does not skew the rate. Interfaces matching the virtual-link filter shared with IP management (`ipConfig.VIRTUAL_IFACE`: loopback, Docker, bridges, veth, VPN…) are dropped before totalling, so traffic is not counted twice. A counter that goes backwards (interface reset) gives 0 for that tick. The first `sample` is sent after one interval (the first read is the baseline). It takes a slot from the same `STATS_MAX_STREAMS` / `STATS_MAX_STREAMS_PER_ORG` pool and ends after `STATS_STREAM_MINUTES`; the browser closes it when the tab is left.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser (Network tab)
+  participant P as Panel
+  participant S as Server
+  B->>P: GET /network/speed/stream (EventSource)
+  P->>S: SSH connect (one session)
+  loop every 2 s
+    P->>S: cat /proc/net/dev; cat /proc/uptime
+    S-->>P: byte counters + uptime
+    P-->>B: event: sample { rxBytesPerSec, txBytesPerSec, interfaces[] }
+  end
+  B--xP: tab left → request closed → SSH session closed
+```
+
 **Memory breakdown.** `GET /api/servers/:id/memory` runs `liveStats.collectMemoryUsage(conn, server)` in one SSH pass: `/proc/meminfo`, `ps -eo pid,rss,user,cgroup,comm` for every process, and `docker ps --no-trunc` for container ids. Each process is put in a group by its cgroup path: `docker-<id>.scope` or `/docker/<id>` is a container, `/system.slice/<name>.service` a systemd service, anything under `/user.slice/` the login sessions of its user, the rest "other". The route then names containers after the panel's own records (`apps.containers` / `apps.container_id` → app, `installations.name` / `container_id` → installed service) and returns the groups sorted by resident memory (RSS).
 
 ```mermaid

@@ -27,7 +27,7 @@ const b64 = (text) => Buffer.from(String(text), 'utf8').toString('base64');
 const lines = (t) => String(t || '').split('\n').map((l) => l.trim()).filter(Boolean);
 
 /** Interfaces that are not a network card someone would give an address to. */
-const VIRTUAL = /^(lo|docker\d*|br-|veth|virbr|vnet|tailscale|zt|wg|tun|tap|cni|flannel|kube|vxlan|cali|lxc|lxdbr|vmnet|podman|cilium|weave|ip6tnl|sit|gre|dummy)/;
+export const VIRTUAL_IFACE = /^(lo|docker\d*|br-|veth|virbr|vnet|tailscale|zt|wg|tun|tap|cni|flannel|kube|vxlan|cali|lxc|lxdbr|vmnet|podman|cilium|weave|ip6tnl|sit|gre|dummy)/;
 const IFACE_NAME = /^[A-Za-z0-9_.-]{1,15}$/;
 
 /* ---------------------------------------------------------- validation */
@@ -148,7 +148,7 @@ export function parseInterfaces(addrJson, routeJson) {
   const def = (Array.isArray(routes) ? routes : []).find((r) => r.dst === 'default' && r.gateway) || null;
 
   const interfaces = (Array.isArray(links) ? links : [])
-    .filter((l) => l.ifname && !VIRTUAL.test(l.ifname) && (l.link_type === 'ether' || l.link_type === undefined))
+    .filter((l) => l.ifname && !VIRTUAL_IFACE.test(l.ifname) && (l.link_type === 'ether' || l.link_type === undefined))
     .map((l) => {
       const v4 = (l.addr_info || []).filter((a) => a.family === 'inet');
       const main = v4.find((a) => !a.secondary) || v4[0] || null;
@@ -422,7 +422,7 @@ export function parseEthernet(text) {
     if (cur && kv) cur[kv[1]] = kv[2].trim();
   }
   const int = (v) => (v === undefined || v === '' || !/^-?\d+$/.test(v) ? null : Number(v));
-  return out.filter((e) => !VIRTUAL.test(e.interface)).map((e) => {
+  return out.filter((e) => !VIRTUAL_IFACE.test(e.interface)).map((e) => {
     const speed = int(e.speed);
     return {
       interface: e.interface,

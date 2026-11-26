@@ -261,7 +261,7 @@ rail stays put as you scroll a long panel, and folds into a scrolling row of tab
 | Live      | what the machine is doing right now, refreshed every few seconds — [The live view](#the-live-view)          |
 | Overview  | what is on this server, counted, then the headline tiles, host identity and CPU, memory and swap            |
 | Storage   | filesystems, block devices, inode usage                                                                     |
-| Network   | public IP, gateway and DNS, interfaces, every listening port                                                |
+| Network   | live download and upload speed, public IP, gateway and DNS, interfaces, every listening port                |
 | Processes | top processes by CPU and by memory, who is logged in                                                        |
 | System    | host MySQL, pending updates, security posture, installed tooling, nginx sites and cron                      |
 | Apps      | the custom services deployed onto this server, as full cards — [Custom services](#custom-services)          |
@@ -393,6 +393,24 @@ Each alert says what it means rather than just quoting a number — _"Only 3 GB 
 databases and deployments dead."_ The tab's counter turns red, and a **critical** alert also raises a toast
 the first time it appears, so a problem that starts while you are reading another part of the page still
 says so. An alert that clears can announce itself again if it comes back.
+
+### Live network speed (Network tab)
+
+The top of the **Network** tab shows how fast the server is sending and receiving data right now, refreshed
+every 2 seconds while you are on the tab:
+
+| Tile     | What it tells you                                                                             |
+| -------- | --------------------------------------------------------------------------------------------- |
+| Download | data the server is receiving, in Mbps (megabits per second; the same figure in MB/s below it)  |
+| Upload   | data the server is sending, in Mbps                                                           |
+
+Each tile has a small chart of the last 2 minutes and the highest speed seen in that time. Under the tiles,
+every network card shows its own download and upload speed. Traffic between Docker containers and on VPN
+links is left out, so the totals are what really goes in and out of the machine.
+
+This is the traffic the server is actually carrying, not a speed test: an idle server shows close to zero.
+The speed stops updating when you open another tab and starts again when you come back. If too many live
+views are open at once, the tab says so — close another live view and try again.
 
 ### IP management (Network tab)
 
@@ -1661,6 +1679,7 @@ panel's address to `ignoreip` in `/etc/fail2ban/jail.d/aj-pilot.local` (under `[
 | `PUT`                     | `/api/servers/:id/cron/jobs`                                                                                                       | change one job, matched on its exact line                                                      |
 | `DELETE`                  | `/api/servers/:id/cron/jobs`                                                                                                       | remove one job                                                                                 |
 | `GET`                     | `/api/servers/:id/network/ip`                                                                                                      | each network card, its IPv4 address, static or DHCP, and connected Wi-Fi                          |
+| `GET`                     | `/api/servers/:id/network/speed/stream`                                                                                            | live download and upload speed, pushed every 2 seconds over server-sent events                 |
 | `POST`                    | `/api/servers/:id/network/ip`                                                                                                      | set or change a static IP (editor); rolls back by itself unless confirmed within 2 minutes     |
 | `POST`                    | `/api/servers/:id/network/ip/confirm`                                                                                              | reconnect after a change and keep it; updates the saved address when it changed                |
 | `GET`                     | `/api/servers/:id/network/wifi/:iface/password`                                                                                    | the password of the connected Wi-Fi (editor; every look is logged)                             |

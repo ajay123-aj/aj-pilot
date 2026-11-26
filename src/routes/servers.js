@@ -13,7 +13,7 @@ import {
   requireDocker, DockerMissingError, containerAction, containerLogs, containerDetails, removeAnyContainer, CONTAINER_ACTIONS,
   followLogs, containerCompose, prepareContainerBackup, prepareVolumeArchive, validateVolumeName,
 } from '../lib/docker.js';
-import { collectLiveStats, collectContainerStats, collectAllContainerStats, collectMemoryUsage, appUsage } from '../lib/liveStats.js';
+import { collectLiveStats, collectContainerStats, collectAllContainerStats, collectMemoryUsage, appUsage, readNetCounters, netSpeed } from '../lib/liveStats.js';
 import { metricSeries, latestLevels } from '../lib/metrics.js';
 import { runnerState } from '../lib/runnerInstall.js';
 import { collectSummary, collectTabCounts } from '../lib/serverSummary.js';
@@ -1309,7 +1309,12 @@ function startEvents(res) {
   res.flushHeaders?.();
 }
 
-serversRouter.get('/:id/stats/stream', async (req, res, next) => {
+/**
+ * One SSE stream over one held SSH session: `makeTick(conn)` is called once the
+ * session is up and returns a function that produces one sample (or null to
+ * send nothing this tick). Takes a live-view slot and always gives it back.
+ */
+async function sshEventStream(req, res, next, { minMs, maxMs, defaultMs, makeTick }) {
   let row;
   try {
     row = await getRow(req.params.id, req.orgId);
@@ -1321,7 +1326,7 @@ serversRouter.get('/:id/stats/stream', async (req, res, next) => {
   const release = takeStreamSlot(req.orgId);
   if (!release) return res.status(429).json({ error: 'Too many live views are open at once. Close one and try again.' });
   try {
-    const intervalMs = Math.max(2000, Math.min(60000, Number(req.query.every) || 5000));
+    const intervalMs = Math.max(minMs, Math.min(maxMs, Number(req.query.every) || defaultMs));
     startEvents(res);
 
     let open = true;
@@ -1338,18 +1343,15 @@ serversRouter.get('/:id/stats/stream', async (req, res, next) => {
 
     try {
       await withConnection(connectionFromRow(row), async (conn) => {
-        // The first sample says whether Docker is even there, so the expensive
-        // `docker stats` call is skipped from then on when it is not.
-        let withDocker = true;
+        const tick = makeTick(conn, row);
         let failures = 0;
 
         while (open && Date.now() < endAt) {
           const started = Date.now();
           try {
-            const sample = await collectLiveStats(conn, row, { withDocker });
-            withDocker = sample.docker.running;
+            const sample = await tick();
             failures = 0;
-            send('sample', sample);
+            if (sample) send('sample', sample);
           } catch (err) {
             failures += 1;
             send('problem', { error: err.message });
@@ -1377,7 +1379,39 @@ serversRouter.get('/:id/stats/stream', async (req, res, next) => {
   } finally {
     release();
   }
-});
+}
+
+serversRouter.get('/:id/stats/stream', (req, res, next) => sshEventStream(req, res, next, {
+  minMs: 2000, maxMs: 60000, defaultMs: 5000,
+  makeTick: (conn, row) => {
+    // The first sample says whether Docker is even there, so the expensive
+    // `docker stats` call is skipped from then on when it is not.
+    let withDocker = true;
+    return async () => {
+      const sample = await collectLiveStats(conn, row, { withDocker });
+      withDocker = sample.docker.running;
+      return sample;
+    };
+  },
+}));
+
+/**
+ * The Network tab's live download / upload speed. Much lighter than the full
+ * live view: one read of /proc/net/dev per tick, the rate worked out against
+ * the tick before. The first tick is the baseline and sends nothing.
+ */
+serversRouter.get('/:id/network/speed/stream', (req, res, next) => sshEventStream(req, res, next, {
+  minMs: 1000, maxMs: 10000, defaultMs: 2000,
+  makeTick: (conn) => {
+    let prev = null;
+    return async () => {
+      const now = await readNetCounters(conn);
+      const sample = prev ? netSpeed(prev, now) : null;
+      prev = now;
+      return sample;
+    };
+  },
+}));
 
 /* ------------------------------------------- any container on the host */
 

@@ -880,6 +880,10 @@ td .badge { vertical-align: middle; }
 
 /* The four headline numbers: always one row on a wide screen, all the same height. */
 .live-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+/* The Network tab's live speed: download and upload side by side. */
+#netspeed-panel .live-kpis.netspeed-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#netspeed-panel { margin-bottom: 20px; }
+@media (max-width: 520px) { #netspeed-panel .live-kpis.netspeed-kpis { grid-template-columns: minmax(0, 1fr); } }
 .live-kpi {
   display: flex; flex-direction: column; min-width: 0;
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);

@@ -10,8 +10,9 @@
  * which is what makes this cheap enough to watch.
  */
 
-import { rootExec } from './ssh.js';
+import { exec, rootExec } from './ssh.js';
 import { splitSections } from './systemInfo.js';
+import { VIRTUAL_IFACE } from './ipConfig.js';
 
 const lines = (t) => String(t || '').split('\n').map((l) => l.trim()).filter(Boolean);
 const num = (v) => {
@@ -229,6 +230,50 @@ function disksOf(text) {
 }
 
 /* ----------------------------------------------------------- network */
+
+/*
+ * The Network tab's live speed. Unlike a full sample this reads the counters
+ * once per tick and works the rate out against the previous tick, using the
+ * machine's own uptime as the clock so SSH latency does not skew it.
+ * /proc/net/dev is world-readable, so no root is needed.
+ */
+export async function readNetCounters(conn) {
+  const result = await exec(conn, "LC_ALL=C; echo '@@@net'; cat /proc/net/dev; echo '@@@uptime'; cat /proc/uptime; echo '@@@done'", { timeout: 15000 });
+  const s = splitSections(result.stdout);
+  if (s.net === undefined || s.uptime === undefined) {
+    throw new Error('Could not read the network counters from this server: '
+      + `${(result.stderr || result.stdout || '').trim().slice(0, 200) || 'the probe returned nothing'}`);
+  }
+  const counters = new Map();
+  for (const [iface, c] of netTotals(s.net)) if (!VIRTUAL_IFACE.test(iface)) counters.set(iface, c);
+  return { uptime: num(lines(s.uptime)[0]?.split(/\s+/)[0]), counters };
+}
+
+/** Download (rx) and upload (tx) per second between two readings of readNetCounters. */
+export function netSpeed(prev, next) {
+  const seconds = next.uptime - prev.uptime;
+  const interfaces = [];
+  let rx = 0;
+  let tx = 0;
+  for (const [iface, now] of next.counters) {
+    const then = prev.counters.get(iface);
+    // A new interface, or a counter that went backwards (reset), has no rate this tick.
+    const ok = then && seconds > 0;
+    const rxRate = ok && now.rx >= then.rx ? Math.round((now.rx - then.rx) / seconds) : 0;
+    const txRate = ok && now.tx >= then.tx ? Math.round((now.tx - then.tx) / seconds) : 0;
+    rx += rxRate;
+    tx += txRate;
+    interfaces.push({ iface, rxBytesPerSec: rxRate, txBytesPerSec: txRate, rxTotal: now.rx, txTotal: now.tx });
+  }
+  interfaces.sort((a, b) => a.iface.localeCompare(b.iface));
+  return {
+    at: new Date().toISOString(),
+    intervalSeconds: Math.round(Math.max(0, seconds) * 100) / 100,
+    rxBytesPerSec: rx,
+    txBytesPerSec: tx,
+    interfaces,
+  };
+}
 
 const netTotals = (text) => {
   const out = new Map();

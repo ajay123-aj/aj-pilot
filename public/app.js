@@ -383,7 +383,7 @@ requestAnimationFrame(() => document.body.classList.add('theme-ready'));
 
 function show(view) {
   // Leaving the server page drops the live view's connection with it.
-  if (view !== 'server-detail') { stopLiveStats(); closeTerminal(); }
+  if (view !== 'server-detail') { stopLiveStats(); stopNetSpeed(); closeTerminal(); }
   if (view !== 'app-detail') stopAppLive();
   if (view !== 'container-detail') stopCtLive();
   $$('.view').forEach((v) => v.classList.add('hidden'));
@@ -2090,6 +2090,7 @@ function forgetServerPlace() {
 
 async function openServer(id) {
   stopLiveStats();
+  stopNetSpeed();
   closeTerminal();
   // Opening a different server starts at the top; refreshing keeps your place.
   if (String(id) !== String(currentServerId)) forgetServerPlace();
@@ -2125,7 +2126,7 @@ async function openServer(id) {
     // Drives first, like "This PC", then the explorer, then the technical tables.
     ? `${panels ? panels.storage : ''}<div class="section" id="files-panel"></div>${panels ? panels.storageMore : ''}`
     // IP management is read live, above the stored profile's network tables.
-    : t.key === 'network' ? `<div class="section" id="ip-panel"></div>${panels ? panels.network : noFacts}`
+    : t.key === 'network' ? `<div class="section" id="netspeed-panel"></div><div class="section" id="ip-panel"></div>${panels ? panels.network : noFacts}`
     : t.facts ? (panels ? panels[t.key] : noFacts) : `<div class="section" id="${liveTabPanelId(t.key)}"></div>`}
       </div>`).join('');
 
@@ -2193,6 +2194,8 @@ function showServerTab(key) {
   // moment you look at something else — and taken up again when you come back.
   if (tab.key !== 'live') stopLiveStats();
   else if (tabsLoaded.has('live')) startLiveStats();
+  // The Network tab's speed stream works the same way.
+  if (tab.key === 'network') startNetSpeed(); else stopNetSpeed();
 
   // A live tab is read the first time you look at it, and cached after that.
   if (tab.load && !tabsLoaded.has(tab.key)) {
@@ -3379,6 +3382,101 @@ function ipHead(tools = '') {
     <h2>IP management</h2>
     <div class="section-tools">${tools}<button class="btn tiny" data-ip-reload="1" ${ipChangingHere() ? 'disabled' : ''}>Refresh</button></div>
   </div>`;
+}
+
+/*
+ * Live network speed, at the top of the Network tab: download (received) and
+ * upload (sent) every 2 s over one server-sent events stream, which is closed
+ * the moment you look at another tab or leave the server.
+ */
+let netSpeedStream = null;
+let netSpeedHistory = [];
+const NET_SPEED_KEEP = 60; // 2 minutes at one sample every 2 s
+
+/** Bytes per second as a network speed, always in Mbps (1 Mbps = 1,000,000 bit/s). */
+function bitRate(bytesPerSec) {
+  const mbps = (Math.max(0, Number(bytesPerSec) || 0) * 8) / 1e6;
+  const shown = mbps >= 100 ? Math.round(mbps) : mbps >= 10 ? mbps.toFixed(1) : mbps.toFixed(2);
+  return `${shown} Mbps`;
+}
+
+function stopNetSpeed() {
+  if (netSpeedStream) {
+    netSpeedStream.close();
+    netSpeedStream = null;
+  }
+}
+
+function startNetSpeed() {
+  const box = $('#netspeed-panel');
+  if (!box) return;
+  stopNetSpeed();
+  netSpeedHistory = [];
+  box.innerHTML = `<div class="section-head">
+      <h2>Network speed</h2>
+      <div class="section-tools" id="netspeed-state"></div>
+    </div>
+    <div class="live-kpis netspeed-kpis">
+      ${liveKpi('down', 'Download', 'netspeed')}
+      ${liveKpi('up', 'Upload', 'netspeed')}
+    </div>
+    <div id="netspeed-ifaces"></div>`;
+  setLiveState('connecting', 'Opening a session on the server…', '#netspeed-state');
+
+  const stream = new EventSource(`/api/servers/${currentServerId}/network/speed/stream?every=2000`);
+  netSpeedStream = stream;
+
+  stream.addEventListener('sample', (e) => {
+    if (netSpeedStream !== stream) return;
+    try {
+      drawNetSpeed(JSON.parse(e.data));
+    } catch { /* one bad frame is not worth tearing the view down */ }
+  });
+  stream.addEventListener('problem', (e) => {
+    if (netSpeedStream !== stream) return;
+    try {
+      setLiveState('problem', JSON.parse(e.data).error, '#netspeed-state');
+    } catch { /* ignore */ }
+  });
+  stream.addEventListener('end', () => {
+    if (netSpeedStream === stream) setLiveState('reconnecting', 'The live speed timed out — reconnecting…', '#netspeed-state');
+  });
+  stream.onerror = () => {
+    if (netSpeedStream === stream) setLiveState('reconnecting', 'Connection lost — reconnecting…', '#netspeed-state');
+  };
+}
+
+function drawNetSpeed(s) {
+  if (!$('#netspeed-panel')) return;
+  netSpeedHistory.push(s);
+  if (netSpeedHistory.length > NET_SPEED_KEEP) netSpeedHistory.shift();
+  setLiveState('live', `updated every 2 s · ${new Date(s.at).toLocaleTimeString()}`, '#netspeed-state');
+
+  const tile = (key, field, label, color) => {
+    const series = netSpeedHistory.map((x) => x[field]);
+    const peak = Math.max(...series);
+    setKpi(key, {
+      value: bitRate(s[field]),
+      tag: label,
+      sub: `${bytes(s[field])}/s`,
+      sub2: `peak ${bitRate(peak)} <span class="muted">in the last 2 min</span>`,
+      spark: sparkline(series, { max: Math.max(peak, 1), color, label: `${label} speed, last 2 minutes` }),
+    }, 'netspeed');
+  };
+  tile('down', 'rxBytesPerSec', 'received', 'var(--accent)');
+  tile('up', 'txBytesPerSec', 'sent', 'var(--ok)');
+
+  const rows = s.interfaces.map((i) => [
+    `<b>${esc(i.iface)}</b>`,
+    `↓ ${bitRate(i.rxBytesPerSec)}`,
+    `↑ ${bitRate(i.txBytesPerSec)}`,
+    `<span class="muted small">↓ ${bytes(i.rxTotal)} · ↑ ${bytes(i.txTotal)}</span>`,
+  ]);
+  $('#netspeed-ifaces').innerHTML = liveTable(
+    [{ label: 'Network card' }, { label: 'Download', num: true }, { label: 'Upload', num: true }, { label: 'Since boot', num: true }],
+    rows,
+    'No physical network card reported',
+  );
 }
 
 async function loadServerIp() {
