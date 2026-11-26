@@ -175,7 +175,7 @@ sudo bash aj-pilot-setup.sh
 ```
 
 **No account needed to get it.** The home page has a **Server setup** section (in the header menu) and the
-docs have **Set up an Ubuntu server** (first under *Getting started*, and in the docs header menu): the
+docs have **Set up an Ubuntu server** (first under _Getting started_, and in the docs header menu): the
 whole path from downloading Ubuntu to connecting, with a **Download the setup file** button. The default
 file can also be fetched straight onto the new machine, so no USB stick is needed:
 
@@ -188,22 +188,22 @@ sudo bash aj-pilot-setup.sh
 That public file has every option at its default; the one from **+ Add server** carries the choices you
 ticked.
 
-| Option (ticked by default unless noted) | What the file does                                                                                     |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| SSH                                     | installs and starts the SSH server on the port you choose (22 unless you change it) — always on        |
-| Never sleep                             | the machine never sleeps, suspends or hibernates, even if something asks it to                         |
-| Lid closed keeps running                | on a laptop, closing the lid does nothing                                                              |
-| Screen turns off                        | the screen goes dark after the minutes you choose; the computer keeps running                          |
-| Wi-Fi never dozes                       | turns Wi-Fi power saving off, and keeps it off after a restart                                         |
-| Wake-on-LAN                             | lets another device on the network switch it on                                                        |
-| Time zone and clock sync                | your time zone (taken from your browser) and automatic time                                            |
-| Firewall                                | allows SSH (and web ports 80/443, if ticked), then turns the firewall on                               |
-| Block password guessing                 | fail2ban bans addresses that keep failing to sign in over SSH                                          |
-| Security updates                        | installed automatically                                                                                |
-| Passwordless sudo for your user         | the panel can manage the machine without you typing a sudo password                                    |
-| Swap                                    | adds a swap file on machines with under 4 GB of memory and none set up                                 |
-| Docker *(off by default)*               | installs Docker now — the panel can also do it later                                                   |
-| Server name / SSH public key *(optional)* | renames the machine; lets a key sign in as well as your password                                     |
+| Option (ticked by default unless noted)   | What the file does                                                                              |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| SSH                                       | installs and starts the SSH server on the port you choose (22 unless you change it) — always on |
+| Never sleep                               | the machine never sleeps, suspends or hibernates, even if something asks it to                  |
+| Lid closed keeps running                  | on a laptop, closing the lid does nothing                                                       |
+| Screen turns off                          | the screen goes dark after the minutes you choose; the computer keeps running                   |
+| Wi-Fi never dozes                         | turns Wi-Fi power saving off, and keeps it off after a restart                                  |
+| Wake-on-LAN                               | lets another device on the network switch it on                                                 |
+| Time zone and clock sync                  | your time zone (taken from your browser) and automatic time                                     |
+| Firewall                                  | allows SSH (and web ports 80/443, if ticked), then turns the firewall on                        |
+| Block password guessing                   | fail2ban bans addresses that keep failing to sign in over SSH                                   |
+| Security updates                          | installed automatically                                                                         |
+| Passwordless sudo for your user           | the panel can manage the machine without you typing a sudo password                             |
+| Swap                                      | adds a swap file on machines with under 4 GB of memory and none set up                          |
+| Docker _(off by default)_                 | installs Docker now — the panel can also do it later                                            |
+| Server name / SSH public key _(optional)_ | renames the machine; lets a key sign in as well as your password                                |
 
 The file is safe to run again — it changes only what is not set up yet. It works out what kind of machine it
 is on: in a virtual machine or a cloud server it leaves out the laptop, screen, Wi-Fi and power settings; on a
@@ -219,8 +219,8 @@ and paste that box into **Paste what the setup file printed** — the address, p
 themselves. You only need your login password, and no sudo password when passwordless sudo was ticked. Everything it did is also written
 to `/var/log/aj-pilot-setup.log` on the machine.
 
-One thing no file can do: **switching back on after a power cut** is a BIOS setting (*Restore on AC power
-loss → Power On*). The guide shows where to find it.
+One thing no file can do: **switching back on after a power cut** is a BIOS setting (_Restore on AC power
+loss → Power On_). The guide shows where to find it.
 
 ### Editing a server
 
@@ -256,21 +256,21 @@ you pick a page, tap outside it or press Esc.
 Everything about one server sits behind a vertical tab rail on the left rather than one long scroll. The
 rail stays put as you scroll a long panel, and folds into a scrolling row of tabs under 900px wide:
 
-| Tab       | Shows                                                                                                       |
-| --------- | ----------------------------------------------------------------------------------------------------------- |
-| Live      | what the machine is doing right now, refreshed every few seconds — [The live view](#the-live-view)          |
-| Overview  | what is on this server, counted, then the headline tiles, host identity and CPU, memory and swap            |
-| Storage   | filesystems, block devices, inode usage                                                                     |
-| Network   | speed test and live traffic, public IP,   gateway and DNS, interfaces, every listening port                |
-| Processes | top processes by CPU and by memory, who is logged in                                                        |
-| System    | host MySQL, pending updates, security posture, installed tooling, nginx sites and cron                      |
-| Apps      | the custom services deployed onto this server, as full cards — [Custom services](#custom-services)          |
-| Docker    | engine state, registry sign-in, networks, and the services installed here — [Installations](#installations) |
-| Nginx     | nginx and certbot, every domain it serves and whether each one is on SSL — [Nginx and SSL](#nginx-and-ssl)  |
-| Cron      | everything scheduled on the machine, with add, edit and delete — [Scheduled jobs](#scheduled-jobs)          |
-| Services  | every systemd unit, live — [Services](#services)                                                            |
+| Tab       | Shows                                                                                                                   |
+| --------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Live      | what the machine is doing right now, refreshed every few seconds — [The live view](#the-live-view)                      |
+| Overview  | what is on this server, counted, then the headline tiles, host identity and CPU, memory and swap                        |
+| Storage   | filesystems, block devices, inode usage                                                                                 |
+| Network   | speed test and live traffic, public IP, gateway and DNS, interfaces, every listening port                               |
+| Processes | top processes by CPU and by memory, who is logged in                                                                    |
+| System    | host MySQL, pending updates, security posture, installed tooling, nginx sites and cron                                  |
+| Apps      | the custom services deployed onto this server, as full cards — [Custom services](#custom-services)                      |
+| Docker    | engine state, registry sign-in, networks, and the services installed here — [Installations](#installations)             |
+| Nginx     | nginx and certbot, every domain it serves and whether each one is on SSL — [Nginx and SSL](#nginx-and-ssl)              |
+| Cron      | everything scheduled on the machine, with add, edit and delete — [Scheduled jobs](#scheduled-jobs)                      |
+| Services  | every systemd unit, live — [Services](#services)                                                                        |
 | Users     | the Ubuntu accounts on the machine, as cards, with add, edit, SSH keys, lock and delete — [Server users](#server-users) |
-| Runners   | the CI runners installed on this server — [CI runners](#ci-runners)                                         |
+| Runners   | the CI runners installed on this server — [CI runners](#ci-runners)                                                     |
 
 Overview, Storage, Network, Processes and System come from the stored profile and are instant. The rest talk
 to the server, so they are only fetched when you first open them — opening a server no longer starts several
@@ -325,15 +325,15 @@ or leave the page, and picked up again when you come back.
 Each sample is taken on the server itself: `/proc` is read twice a second apart, so CPU busy, network
 throughput and disk I/O are real rates rather than guesses from single readings.
 
-|             |                                                                                                            |
-| ----------- | ---------------------------------------------------------------------------------------------------------- |
-| CPU         | busy percentage with a small bar under it, time waiting on disk, steal time on a VM, and a bar per core    |
-| Memory      | used against total (from `MemAvailable`, not "free"), cache and buffers, swap use, with its own small bar   |
-| Load        | 1, 5 and 15 minutes, per core, with how many processes are runnable                                        |
-| Throughput  | network in and out per second, and disk read and write per second                                          |
-| Filesystems | every real mount with used, free and a bar                                                                 |
-| Containers  | a card each, filterable by state and searchable, with live CPU, memory and network                         |
-| Processes   | the top five by CPU and the top five by memory                                                             |
+|             |                                                                                                           |
+| ----------- | --------------------------------------------------------------------------------------------------------- |
+| CPU         | busy percentage with a small bar under it, time waiting on disk, steal time on a VM, and a bar per core   |
+| Memory      | used against total (from `MemAvailable`, not "free"), cache and buffers, swap use, with its own small bar |
+| Load        | 1, 5 and 15 minutes, per core, with how many processes are runnable                                       |
+| Throughput  | network in and out per second, and disk read and write per second                                         |
+| Filesystems | every real mount with used, free and a bar                                                                |
+| Containers  | a card each, filterable by state and searchable, with live CPU, memory and network                        |
+| Processes   | the top five by CPU and the top five by memory                                                            |
 
 **Containers are shown as cards**, one per container, with the ones that need attention first (restarting,
 dead or failing their health check), then the busiest. Each card has the name and image, a **Running** /
@@ -351,23 +351,23 @@ never redrawn under your click. **Details** — or a click on the container's na
 Docker tab opens (details, live stats, live logs, volumes, downloads and backup); its back button returns to
 **Live**.
 
-**What is using the memory.** Click the **Memory** tile, or **See what is using it** beside a *Memory at …%*
+**What is using the memory.** Click the **Memory** tile, or **See what is using it** beside a _Memory at …%_
 warning, to open a list of everything holding memory on the server, biggest first. Every process on the
 machine is counted and grouped by what it belongs to:
 
-| Shown as          | Means                                                                              |
-| ----------------- | ---------------------------------------------------------------------------------- |
-| **App**           | a container of one of your custom services, by the service's name                  |
-| **Installed**     | a container of a database or other service installed from the catalog              |
-| **Container**     | any other Docker container on the machine                                          |
-| **System service**| a service the operating system runs (nginx, Docker itself, MySQL installed directly…) |
-| **Logins**        | programs started from an SSH or terminal session, per user                         |
-| **Other**         | everything else, such as the system's own start-up process                         |
+| Shown as           | Means                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| **App**            | a container of one of your custom services, by the service's name                     |
+| **Installed**      | a container of a database or other service installed from the catalog                 |
+| **Container**      | any other Docker container on the machine                                             |
+| **System service** | a service the operating system runs (nginx, Docker itself, MySQL installed directly…) |
+| **Logins**         | programs started from an SSH or terminal session, per user                            |
+| **Other**          | everything else, such as the system's own start-up process                            |
 
 Each row shows its memory, its share of the server's memory with a bar, how many processes it has and the
 biggest of them. A search box finds a row by name, and **Refresh** reads the server again. Click the name of
 an **App**, **Installed** or **Container** row to open that container's page. Memory that several processes share is counted for each of them, so
-the rows can add up to a little more than the *used* figure on the tile.
+the rows can add up to a little more than the _used_ figure on the tile.
 
 The first time you open **Live**, every part of the page shows a shimmering placeholder in the shape of
 what will fill it, until the first reading arrives a few seconds later. If the server cannot be read, the
@@ -406,12 +406,12 @@ the server itself and takes about 25 seconds. While it runs,
 the button turns into a speedometer gauge and the big numbers count live, just like a speed-test website:
 first the ping, then **download**, then **upload**. When it finishes it shows:
 
-| Result   | What it tells you                                                 |
-| -------- | ----------------------------------------------------------------- |
-| Download | how fast the server can receive data from the internet, in Mbps   |
-| Upload   | how fast the server can send data to the internet, in Mbps        |
+| Result   | What it tells you                                                                                                                               |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Download | how fast the server can receive data from the internet, in Mbps                                                                                 |
+| Upload   | how fast the server can send data to the internet, in Mbps                                                                                      |
 | Ping     | round trip to the test server in milliseconds: at rest, during download and during upload (a big jump while busy means the line gets congested) |
-| Details  | connections used (Multi), your internet provider and the server's public IP, and the test server location |
+| Details  | connections used (Multi), your internet provider and the server's public IP, and the test server location                                       |
 
 Good to know:
 
@@ -429,7 +429,7 @@ do: an idle server shows close to 0 Mbps even on a fast connection. Use **Run sp
 
 | Tile     | What it tells you                                                                             |
 | -------- | --------------------------------------------------------------------------------------------- |
-| Download | data the server is receiving, in Mbps (megabits per second; the same figure in MB/s below it)  |
+| Download | data the server is receiving, in Mbps (megabits per second; the same figure in MB/s below it) |
 | Upload   | data the server is sending, in Mbps                                                           |
 
 Each tile has a small chart of the last 2 minutes and the highest speed seen in that time. Under the tiles,
@@ -490,16 +490,16 @@ you see **Ethernet (LAN)** instead.
 
 **Wi-Fi** shows every Wi-Fi adapter on the machine and the network it is connected to:
 
-| Detail          | What it tells you                                                                         |
-| --------------- | ----------------------------------------------------------------------------------------- |
-| Network         | the Wi-Fi name (SSID), with **Connected** or **Not connected**                            |
-| Signal          | strength in dBm and as a bar, labelled Excellent, Good, Fair or Weak                      |
-| Band and channel| 2.4, 5 or 6 GHz, the channel, the frequency and the channel width                         |
-| Link speed      | the current receive and send speed the adapter agreed with the router                     |
-| Security        | for example WPA2 or WPA3, when the server can tell                                        |
-| Password        | hidden as dots; the eye button shows it (editors and admins only)                         |
-| Access point    | the router's hardware address (BSSID)                                                     |
-| IP address      | the address the adapter has, and whether it is static or from DHCP                        |
+| Detail           | What it tells you                                                     |
+| ---------------- | --------------------------------------------------------------------- |
+| Network          | the Wi-Fi name (SSID), with **Connected** or **Not connected**        |
+| Signal           | strength in dBm and as a bar, labelled Excellent, Good, Fair or Weak  |
+| Band and channel | 2.4, 5 or 6 GHz, the channel, the frequency and the channel width     |
+| Link speed       | the current receive and send speed the adapter agreed with the router |
+| Security         | for example WPA2 or WPA3, when the server can tell                    |
+| Password         | hidden as dots; the eye button shows it (editors and admins only)     |
+| Access point     | the router's hardware address (BSSID)                                 |
+| IP address       | the address the adapter has, and whether it is static or from DHCP    |
 
 Weak signal (below −70 dBm) is shown in amber: a server on a weak link drops connections, and a network
 cable is far steadier. The details come from the tools the
@@ -574,12 +574,12 @@ Each service is a row: a coloured dot (green running, red failed, grey stopped),
 `.service` ending and its description, an **On boot** switch, and the actions. Failed services come first,
 then the ones created here. Services that keep the server reachable are marked 🛡.
 
-| Action                 | What happens                                                                  |
-| ---------------------- | ----------------------------------------------------------------------------- |
+| Action                 | What happens                                                                                             |
+| ---------------------- | -------------------------------------------------------------------------------------------------------- |
 | Click the name / Logs  | Status, PID, memory, the unit file and the last 200 journal lines, with Start / Stop / Restart there too |
-| Start / Stop / Restart | `systemctl <action>`, then the new state and journal tail come back           |
-| On boot switch         | Enable / disable — whether it starts on boot                                  |
-| Delete                 | Only for units this panel created — stops, disables and removes the unit file |
+| Start / Stop / Restart | `systemctl <action>`, then the new state and journal tail come back                                      |
+| On boot switch         | Enable / disable — whether it starts on boot                                                             |
+| Delete                 | Only for units this panel created — stops, disables and removes the unit file                            |
 
 Stopping something that keeps the server reachable (`ssh`, `systemd-networkd`, `dbus`…) asks for confirmation
 first.
@@ -590,7 +590,7 @@ first.
 The form walks through four steps: **what to run** (name, description and the start command, with one-click
 templates for a Node script, an npm start script, a Python script or a shell script), **where and as whom**
 (working directory, user, group), **environment** (variables, an environment file or a saved environment)
-and **keep it running** — *Restart if it crashes*, *Always restart* or *Never restart*, how long to wait, and
+and **keep it running** — _Restart if it crashes_, _Always restart_ or _Never restart_, how long to wait, and
 switches for starting on boot and starting now. The service type, what it starts after and replacing an
 existing unit are under **Advanced**.
 
@@ -609,17 +609,17 @@ there it arrives with that server already chosen, and its **Service** picker ins
 catalog without leaving the page. Changing the picker redraws the form for that service: its versions, its
 default port and its own settings.
 
-|                | Installed as                                                                 | Default port           |
-| -------------- | ---------------------------------------------------------------------------- | ---------------------- |
-| Docker Engine  | on the host, from `get.docker.com`                                           | —                      |
-| Docker Compose | on the host, the compose v2 plugin                                           | —                      |
-| Nginx          | on the host, from the Ubuntu packages, started and enabled at boot           | 80 + 443               |
-| MySQL          | container — `mysql`, named volume at `/var/lib/mysql`                        | 3306                   |
-| MongoDB        | container — `mongo`, named volume at `/data/db`                              | 27017                  |
-| Redis          | container — `redis`, append-only persistence at `/data`                      | 6379                   |
-| EMQX           | container — `emqx`, named volume at `/opt/emqx/data`                         | 1883 + dashboard 18083 |
+|                | Installed as                                                                         | Default port            |
+| -------------- | ------------------------------------------------------------------------------------ | ----------------------- |
+| Docker Engine  | on the host, from `get.docker.com`                                                   | —                       |
+| Docker Compose | on the host, the compose v2 plugin                                                   | —                       |
+| Nginx          | on the host, from the Ubuntu packages, started and enabled at boot                   | 80 + 443                |
+| MySQL          | container — `mysql`, named volume at `/var/lib/mysql`                                | 3306                    |
+| MongoDB        | container — `mongo`, named volume at `/data/db`                                      | 27017                   |
+| Redis          | container — `redis`, append-only persistence at `/data`                              | 6379                    |
+| EMQX           | container — `emqx`, named volume at `/opt/emqx/data`                                 | 1883 + dashboard 18083  |
 | RabbitMQ       | container — `rabbitmq` (with the management UI), named volume at `/var/lib/rabbitmq` | 5672 + management 15672 |
-| Elasticsearch  | container — `elasticsearch`, named volume at `/usr/share/elasticsearch/data` | 9200                   |
+| Elasticsearch  | container — `elasticsearch`, named volume at `/usr/share/elasticsearch/data`         | 9200                    |
 
 **Nothing but Docker and Nginx is installed onto the machine.** Databases are never apt-installed; they run as
 containers with a named volume, so the data survives a rebuild and nothing is left behind on the host when
@@ -740,22 +740,22 @@ place when you refresh, and the browser's back button returns you to the server'
 the container's state and health, **Start** / **Stop** / **Pause** / **Resume** / **Restart** / **Remove**, and
 a **Download** menu. Below it are tabs:
 
-| Tab              | What it shows                                                                                                                                 |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview         | state and uptime, restarts, size, image, command, working folder, memory and CPU limits, labels                                                |
-| Live stats       | CPU, memory against its limit, network and disk traffic per second with small charts, processes and restarts — updated every 3 seconds        |
+| Tab              | What it shows                                                                                                                                                                                                                                                                                                          |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview         | state and uptime, restarts, size, image, command, working folder, memory and CPU limits, labels                                                                                                                                                                                                                        |
+| Live stats       | CPU, memory against its limit, network and disk traffic per second with small charts, processes and restarts — updated every 3 seconds                                                                                                                                                                                 |
 | Logs             | **live**: the last 200 lines, then each new line as the container writes it — also after it is stopped and started again. **Follow** keeps the newest in view (scroll up to read and it lets go); **Pause**, **Clear**, **Timestamps**, a filter box and **Download .log**. Error lines show in red, warnings in amber |
-| Volumes          | everything mounted into the container: each named volume with its size, where it lives on the server, what else uses it, and **Download**; folders from the server and temporary mounts are listed too |
-| Ports & networks | published ports and the Docker networks it is on, with addresses                                                                              |
-| Environment      | the names of its variables (values are not shown here)                                                                                        |
-| Processes        | what is running inside it                                                                                                                     |
+| Volumes          | everything mounted into the container: each named volume with its size, where it lives on the server, what else uses it, and **Download**; folders from the server and temporary mounts are listed too                                                                                                                 |
+| Ports & networks | published ports and the Docker networks it is on, with addresses                                                                                                                                                                                                                                                       |
+| Environment      | the names of its variables (values are not shown here)                                                                                                                                                                                                                                                                 |
+| Processes        | what is running inside it                                                                                                                                                                                                                                                                                              |
 
 The live numbers and live logs stop as soon as you leave the page, and pick up again when you come back.
 
 **Downloads** (needs a role that can edit):
 
 - **Compose file (YAML)** — a `docker-compose.yml` that describes this container: image, command, environment
-  variables *with their values*, ports, volumes, networks, restart policy, limits and health check. Run
+  variables _with their values_, ports, volumes, networks, restart policy, limits and health check. Run
   `docker compose up -d` next to it to create the same container again, here or on another machine.
 - **Backup (.tar.gz)** — one archive for this container only: the compose file, Docker's full description of
   the container, a `README.txt` saying how to restore it, and a copy of every volume it uses. Tick **Pause while copying** for a database, so the
@@ -951,11 +951,11 @@ On the deploy form this is two steps. First pick **Cloudflare** or **Direct — 
 Cloudflare Tunnel**. The tunnel settings appear only for Zero Trust. With **Direct**, none of the Cloudflare
 choices are shown. If no Cloudflare account is connected, only **Direct** is offered.
 
-| Option                                   | Needs                                                   | What the panel does                                                                                         |
-| ---------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **DNS — nginx + free SSL certificate**   | a connected Cloudflare account; ports 80 and 443 open   | creates the DNS record, an nginx site and a certificate                                                     |
-| **Zero Trust — Cloudflare Tunnel**       | a connected Cloudflare account                          | adds the hostname to a tunnel; no open ports                                                                |
-| **Direct — nginx (your own DNS)**        | nothing on Cloudflare; you point the domain yourself    | writes an nginx site in front of the app and, if **SSL required** is ticked, gets a free certificate        |
+| Option                                 | Needs                                                 | What the panel does                                                                                  |
+| -------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **DNS — nginx + free SSL certificate** | a connected Cloudflare account; ports 80 and 443 open | creates the DNS record, an nginx site and a certificate                                              |
+| **Zero Trust — Cloudflare Tunnel**     | a connected Cloudflare account                        | adds the hostname to a tunnel; no open ports                                                         |
+| **Direct — nginx (your own DNS)**      | nothing on Cloudflare; you point the domain yourself  | writes an nginx site in front of the app and, if **SSL required** is ticked, gets a free certificate |
 
 **Direct** is for domains that are not on Cloudflare — managed at GoDaddy, Namecheap, Hostinger or anywhere
 else. Type the full hostname (`shop.example.com`) and, at your DNS provider, add an **A record** for it
@@ -1073,7 +1073,7 @@ a domain is removed, so adding it back does not mean asking Let's Encrypt for a 
 **Add SSL** afterwards — the domain must already point at this server. Leave it unticked for a site that stays
 on plain HTTP, or one whose DNS is not ready yet.
 
-**A custom app on AJ Pilot** is the third choice under *What it serves*. Pick the **server** and then one of
+**A custom app on AJ Pilot** is the third choice under _What it serves_. Pick the **server** and then one of
 the **apps** deployed on it (and which of its containers, if it runs several); the domain is attached to that
 app, so it appears on the app's page with its status and setup log, can be retried there, and is removed with
 the app. nginx and, with **SSL required**, certbot are installed if missing. No Cloudflare account is needed —
@@ -1097,13 +1097,13 @@ bottom of the tab shows each one as a card:
 **+ Add upstream** walks through three steps: a **name**; the **servers**, where one click adds any of your
 apps or any port already listening on this server (or type `host:port`); and **how traffic is shared**:
 
-| Choice              | What it does                                               |
-| ------------------- | ---------------------------------------------------------- |
-| Take turns          | each server in order (nginx's round robin) — the default   |
-| Least busy          | the server with the fewest open connections                |
-| Same visitor, same server | by visitor IP, so a visitor keeps landing on one server |
-| By a key            | by a value you choose, such as a cookie                    |
-| Random              | any server                                                 |
+| Choice                    | What it does                                             |
+| ------------------------- | -------------------------------------------------------- |
+| Take turns                | each server in order (nginx's round robin) — the default |
+| Least busy                | the server with the fewest open connections              |
+| Same visitor, same server | by visitor IP, so a visitor keeps landing on one server  |
+| By a key                  | by a value you choose, such as a cookie                  |
+| Random                    | any server                                               |
 
 Each server has a **weight** (its share of traffic), **Backup** (only used when the others fail) and
 **Paused** (taken out without deleting it). Failure limits, timeouts, connection caps and keepalive are under
@@ -1197,9 +1197,9 @@ SSH keys and signed-in sessions there are. **People / Admins / Signed in / Syste
 each with its count, and a search finds an account by name, group or shell.
 
 Each account is a card: a coloured initial (amber for root), the name, full name and UID, and a pill that says
-**Signed in**, **Offline** or **Locked**. Under it, in plain words with an icon each: its role (*Superuser*,
-*Administrator* — and whether sudo asks for a password — or *Standard user*), how it signs in (*Password and 2
-SSH keys*, *Password only*, *No password and no key*; an empty password is shown in red), its shell, its last
+**Signed in**, **Offline** or **Locked**. Under it, in plain words with an icon each: its role (_Superuser_,
+_Administrator_ — and whether sudo asks for a password — or _Standard user_), how it signs in (_Password and 2
+SSH keys_, _Password only_, _No password and no key_; an empty password is shown in red), its shell, its last
 login, and its groups. The account the panel itself logs in with is marked. At the bottom: **Edit**, **SSH keys**
 (with how many) and **More** for **Lock login** / **Unlock login**, **Change password** (root) and, in red,
 **Delete user**. System accounts belong to packages and are read-only.
@@ -1486,11 +1486,11 @@ When you add any account, the dialog has an optional **Alias name** box. This co
 token), Cloudflare (browser sign-in or token) and Docker Hub. Give it a name you will recognise, such as
 _Work GitHub_ or _Client A Cloudflare_. Leave it empty and a default is used:
 
-| Account    | Default name                 |
-| ---------- | ---------------------------- |
+| Account    | Default name                         |
+| ---------- | ------------------------------------ |
 | Git        | `login@provider`, e.g. `ajay@github` |
-| Cloudflare | the Cloudflare account email |
-| Docker Hub | the Docker ID                |
+| Cloudflare | the Cloudflare account email         |
+| Docker Hub | the Docker ID                        |
 
 To change the name later, press the **pencil** (Rename) on the account's card, type the new name and save.
 Only the name changes. The token, the account details and everything that uses the account (apps, domains,
@@ -1531,12 +1531,12 @@ password you sign in with is hidden again as you submit. **Generate a strong pas
 value straight away. When you edit a server, the eye on an empty password box first fetches the stored
 secret, which needs edit access.
 
-| Provider   | What to supply                                                                                      | Verified against                                               |
-| ---------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Git        | GitHub / GitLab / Bitbucket access token (see **Git accounts** above)                               | `GET /user`                                                    |
-| Docker Hub | username + access token                                                                             | `POST /v2/users/login`                                         |
+| Provider   | What to supply                                                                            | Verified against                                               |
+| ---------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Git        | GitHub / GitLab / Bitbucket access token (see **Git accounts** above)                     | `GET /user`                                                    |
+| Docker Hub | username + access token                                                                   | `POST /v2/users/login`                                         |
 | Cloudflare | browser sign-in (**Accounts → Cloudflare**) or an API token with `Zone:Read` + `DNS:Edit` | `GET /user/tokens/verify`, then `/user`, `/accounts`, `/zones` |
-| MySQL      | user + password, host/port, optional server to tunnel through                                       | `SELECT VERSION()` over the real connection                    |
+| MySQL      | user + password, host/port, optional server to tunnel through                             | `SELECT VERSION()` over the real connection                    |
 
 **Verify** calls the provider's own API, so nothing is assumed valid until it is checked.
 
@@ -1705,7 +1705,7 @@ panel's address to `ignoreip` in `/etc/fail2ban/jail.d/aj-pilot.local` (under `[
 | `POST`                    | `/api/servers/:id/cron/jobs`                                                                                                       | add a job to a user's crontab                                                                  |
 | `PUT`                     | `/api/servers/:id/cron/jobs`                                                                                                       | change one job, matched on its exact line                                                      |
 | `DELETE`                  | `/api/servers/:id/cron/jobs`                                                                                                       | remove one job                                                                                 |
-| `GET`                     | `/api/servers/:id/network/ip`                                                                                                      | each network card, its IPv4 address, static or DHCP, and connected Wi-Fi                          |
+| `GET`                     | `/api/servers/:id/network/ip`                                                                                                      | each network card, its IPv4 address, static or DHCP, and connected Wi-Fi                       |
 | `POST`                    | `/api/servers/:id/network/speedtest`                                                                                               | internet speed test run on the server (editor): download, upload, latency                      |
 | `GET`                     | `/api/servers/:id/network/speed/stream`                                                                                            | live download and upload speed, pushed every 2 seconds over server-sent events                 |
 | `POST`                    | `/api/servers/:id/network/ip`                                                                                                      | set or change a static IP (editor); rolls back by itself unless confirmed within 2 minutes     |
@@ -1791,8 +1791,8 @@ panel's address to `ignoreip` in `/etc/fail2ban/jail.d/aj-pilot.local` (under `[
 | `DELETE`                  | `/api/credentials/:id/mysql/users/grants`                                                                                          | revoke everything on one database `{ user, host, database }`                                   |
 | `POST`                    | `/api/credentials/:id/mysql/variables`                                                                                             | editable settings and every global variable                                                    |
 | `PUT`                     | `/api/credentials/:id/mysql/variables`                                                                                             | `SET GLOBAL` / `SET PERSIST` `{ name, value, persist }`                                        |
-| `POST`                    | `/api/credentials/test-db`                                                                                                         | try PostgreSQL / MongoDB / Redis / Elasticsearch details before saving                                         |
-| `POST`                    | `/api/credentials/:id/db/overview` · `/db/databases` · `/db/database` · `/db/item` · `/db/users/list` · `/db/config` · `/db/query` | PostgreSQL / MongoDB / Redis / Elasticsearch reads (viewers allowed)                                           |
+| `POST`                    | `/api/credentials/test-db`                                                                                                         | try PostgreSQL / MongoDB / Redis / Elasticsearch details before saving                         |
+| `POST`                    | `/api/credentials/:id/db/overview` · `/db/databases` · `/db/database` · `/db/item` · `/db/users/list` · `/db/config` · `/db/query` | PostgreSQL / MongoDB / Redis / Elasticsearch reads (viewers allowed)                           |
 | `POST` / `DELETE`         | `/api/credentials/:id/db/schemas` · `/db/databases`                                                                                | create / drop (flush) a database                                                               |
 | `POST` / `PUT` / `DELETE` | `/api/credentials/:id/db/users`                                                                                                    | create / change / drop a user, identified by `key`                                             |
 | `POST` / `DELETE`         | `/api/credentials/:id/db/users/grants`                                                                                             | grant / revoke                                                                                 |
