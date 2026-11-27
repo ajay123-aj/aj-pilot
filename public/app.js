@@ -2504,10 +2504,12 @@ function skeleton(kind = 'table', { n, label = 'Loading…', cols } = {}) {
       ${actions(4)}
     </div>`)}</div>`;
   } else if (kind === 'accounts') {
-    // Avatar, name and login, a status badge, then what it is connected to.
-    inner = `<div class="grid">${times(n || 3, (i) => `<div class="card">
-      ${head(`<div class="sk-head">${box(38, 19)}<div class="sk-stack">${bar(['55%', '45%', '62%'][i % 3], 14)}${bar('40%', 9)}</div></div>`, pill('52px'))}
-      ${kv(3, i)}
+    // Banner with provider and status, the avatar over its edge, the facts strip, then the details.
+    inner = `<div class="grid">${times(n || 3, (i) => `<div class="card acct-card">
+      <div class="acct-banner">${pill('96px')}${pill('80px')}</div>
+      <div class="acct-head">${box(54, 27)}<div class="acct-ident sk-stack">${bar(['55%', '45%', '62%'][i % 3], 14)}${bar('40%', 9)}</div></div>
+      <div class="acct-stats">${times(3, () => `<div class="acct-stat">${bar('60%', 8)}${bar('45%', 14)}</div>`)}</div>
+      ${kv(2, i)}
       ${actions(3)}
     </div>`)}</div>`;
   } else if (kind === 'catalog') {
@@ -2646,21 +2648,24 @@ function factsOverview(f) {
     ])}
   </div>`));
 
-  /* memory */
+  /* memory — each card ends with its clean button (editors only, via data-needs) */
+  const cleanBtn = (target, label) => `<div class="card-actions" data-needs="edit">
+    <button type="button" class="btn tiny" data-memory-clean="${target}">${label}</button></div>`;
+  const withAction = (card, action) => card.replace(/<\/div>$/, `${action}</div>`);
   out.push(section('Memory', `<div class="two-col">
-    ${kvCard('RAM', [
+    ${withAction(kvCard('RAM', [
       ['Total', bytes(f.memory.totalBytes)],
       ['Used', `${bytes(f.memory.usedBytes)} (${pct(f.memory.usedPct)})`],
       ['Available', bytes(f.memory.availableBytes)],
       ['Free', bytes(f.memory.freeBytes)],
       ['Buffers', bytes(f.memory.buffersBytes)],
       ['Cached', bytes(f.memory.cachedBytes)],
-    ])}
-    ${kvCard('Swap', [
+    ]), cleanBtn('cache', 'Clean buffers and cache'))}
+    ${withAction(kvCard('Swap', [
       ['Total', bytes(f.memory.swapTotalBytes)],
       ['Free', bytes(f.memory.swapFreeBytes)],
       ['Used', pct(f.memory.swapUsedPct)],
-    ])}
+    ]), f.memory.swapTotalBytes ? cleanBtn('swap', 'Clean swap') : '')}
   </div>`));
 
   return out.join('');
@@ -5296,6 +5301,29 @@ $('#btn-detail-reboot').addEventListener('click', async (e) => {
   }
 });
 
+/** Overview → Memory: clean buffers/cache or swap, then re-read the profile. */
+$('#view-server-detail').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-memory-clean]');
+  const s = currentServer;
+  if (!btn || !s) return;
+  const target = btn.dataset.memoryClean;
+  const ok = await askConfirm(target === 'cache'
+    ? `Clean buffers and cache on ${s.name}?\n\nLinux hands the memory it uses to speed up disk reads back as free memory. Nothing is lost, but the server reads from disk a little slower until the cache fills again.`
+    : `Clean swap on ${s.name}?\n\nEverything in swap is moved back into RAM. It only runs when there is enough free RAM to take it, and can take a minute when a lot is in swap.`,
+  { ok: target === 'cache' ? 'Clean buffers and cache' : 'Clean swap' });
+  if (!ok) return;
+  busy(btn, true, 'Cleaning…');
+  try {
+    const r = await api(`/servers/${s.id}/memory/clean`, { method: 'POST', body: { target } });
+    toast(`${target === 'cache' ? 'Buffers and cache' : 'Swap'} cleaned on ${s.name} — ${bytes(r.freedBytes)} freed`);
+    try { await api(`/servers/${s.id}/facts`, { method: 'POST' }); } catch { /* the clean worked; old figures stay */ }
+    if (String(currentServerId) === String(s.id)) await openServer(s.id);
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+  busy(btn, false);
+});
+
 /** Poll until the server answers again (or give up after five minutes). */
 function watchReboot(id, btn) {
   const started = Date.now();
@@ -5875,22 +5903,33 @@ const chipList = (items, max = 6) => (items.length
  * tone }); `rows` are [label, html] lines under them; `actions` is the
  * buttons' HTML, the first being the main one.
  */
-function accountCard({ id, kind, avatar, name, sub, status, stats, rows, error, checkedAt, actions, danger }) {
-  const [tone, word] = ACCOUNT_STATUS[status] || ['', 'Not checked yet'];
-  const mark = avatar
-    ? `<span class="acct-avatar"><img src="${esc(avatar)}" alt="" width="44" height="44" /><span class="acct-badge">${accountIcon(kind)}</span></span>`
+const ACCOUNT_KINDS = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket', cloudflare: 'Cloudflare', dockerhub: 'Docker Hub' };
+const CLOCK_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+
+/** The avatar with the provider's mark on its corner, or the mark alone. */
+function accountMark(kind, avatar) {
+  return avatar
+    ? `<span class="acct-avatar"><img src="${esc(avatar)}" alt="" /><span class="acct-badge">${accountIcon(kind)}</span></span>`
     : `<span class="acct-icon">${accountIcon(kind)}</span>`;
+}
+const accountPill = (status) => {
+  const [tone, word] = ACCOUNT_STATUS[status] || ['', 'Not checked yet'];
+  return `<span class="srv-pill ${tone}"><i aria-hidden="true"></i>${word}</span>`;
+};
+const accountChecked = (at) => `<span class="acct-checked" title="${at ? esc(String(at)) : ''}">${CLOCK_ICON}${at ? `Checked ${esc(agoWords(at))}` : 'Never checked'}</span>`;
+
+function accountCard({ id, kind, avatar, name, sub, provider, status, stats, rows, error, checkedAt, actions, danger }) {
   return `
   <div class="card acct-card acct-${esc(kind)}">
+    <div class="acct-banner">
+      <span class="acct-provider">${accountIcon(kind)}<span>${esc(provider || ACCOUNT_KINDS[kind] || kind)}</span></span>
+      ${accountPill(status)}
+    </div>
     <div class="acct-head">
-      ${mark}
+      ${accountMark(kind, avatar)}
       <div class="acct-ident">
         <h3 title="${esc(name)}">${esc(name)}</h3>
-        ${sub && sub !== esc(name) ? `<div class="muted small acct-sub">${sub}</div>` : ''}
-      </div>
-      <div class="acct-state">
-        <span class="srv-pill ${tone}"><i aria-hidden="true"></i>${word}</span>
-        <span class="muted small">${checkedAt ? `Checked ${esc(agoWords(checkedAt))}` : 'Never checked'}</span>
+        ${sub && sub !== esc(name) ? `<div class="acct-sub">${sub}</div>` : ''}
       </div>
     </div>
     <div class="acct-stats">
@@ -5900,6 +5939,7 @@ function accountCard({ id, kind, avatar, name, sub, status, stats, rows, error, 
       ${rows.map(([dt, dd]) => `<dt>${esc(dt)}</dt><dd>${dd}</dd>`).join('')}
     </dl>
     ${error ? `<div class="msg err acct-error">${esc(error)}</div>` : ''}
+    ${accountChecked(checkedAt)}
     <div class="card-actions acct-foot">
       <div class="acct-buttons">${actions}</div>
       <div class="acct-tools">
@@ -5939,6 +5979,37 @@ $('#view-accounts').addEventListener('click', async (e) => {
 const acctDanger = (attrs, label) => `<button class="btn tiny danger acct-remove" ${attrs} title="${esc(label)}" aria-label="${esc(label)}">
   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg></button>`;
 
+/**
+ * The profile header at the top of an account's own page (git, Cloudflare,
+ * Docker Hub): the same banner and mark as its card, bigger, with the
+ * headline numbers in one strip. A stat may carry `meter` (0–100) and
+ * `meterTone` ('warn' / 'err').
+ */
+function accountHero({ kind, avatar, title, sub, provider, status, checkedAt, chips = [], stats = [] }) {
+  return `<div class="acct-hero acct-${esc(kind)}">
+    <div class="acct-banner">
+      <span class="acct-provider">${accountIcon(kind)}<span>${esc(provider || ACCOUNT_KINDS[kind] || kind)}</span></span>
+      ${accountPill(status)}
+    </div>
+    <div class="acct-hero-body">
+      ${accountMark(kind, avatar)}
+      <div class="acct-ident">
+        <h3>${esc(title || '—')}</h3>
+        ${sub ? `<div class="acct-sub">${sub}</div>` : ''}
+        ${chips.length ? `<div class="acct-hero-chips">${chips.join('')}</div>` : ''}
+      </div>
+      ${accountChecked(checkedAt)}
+    </div>
+    ${stats.length ? `<div class="acct-hero-stats">${stats.map((s) => `
+      <div class="acct-hero-stat${s.tone ? ` ${s.tone}` : ''}">
+        <span>${esc(s.label)}</span>
+        <b>${s.value}</b>
+        ${s.sub ? `<small>${s.sub}</small>` : ''}
+        ${s.meter !== undefined && s.meter !== null ? `<div class="meter"><span class="${s.meterTone || ''}" style="width:${Math.max(0, Math.min(100, s.meter))}%"></span></div>` : ''}
+      </div>`).join('')}</div>` : ''}
+  </div>`;
+}
+
 /* -------------------------------------------------- Git accounts: list */
 
 async function loadGitList() {
@@ -5959,16 +6030,16 @@ async function loadGitList() {
         kind: c.extra.kind || 'github',
         avatar: a.avatarUrl,
         name: c.name,
-        sub: a.login ? `${esc(a.login)}${a.name ? ` · ${esc(a.name)}` : ''}` : esc(c.username || 'not authenticated'),
+        sub: a.login ? `@${esc(a.login)}${a.name ? ` · ${esc(a.name)}` : ''}` : esc(c.username || 'not authenticated'),
+        provider: `${gitLabel(c.extra.kind)}${hostOf(c.extra.apiUrl) ? ` · ${hostOf(c.extra.apiUrl)}` : ''}`,
         status: c.status,
         stats: [
-          { label: 'Hosting', value: `${esc(gitLabel(c.extra.kind))}<small>${esc(hostOf(c.extra.apiUrl))}</small>` },
           { label: 'Sign-in', value: `${oauth ? 'Browser' : 'Token'}<small>${oauth ? (c.extra.hasRefreshToken ? 'auto-renewing' : 'OAuth') : 'pasted'}</small>`, tone: oauth ? 'ok' : '' },
           { label: 'Scopes', value: `${scopes.length || '—'}<small>${scopes.length ? 'granted' : 'none reported'}</small>` },
+          { label: 'Expires', value: c.extra.expiresAt ? `${esc(String(c.extra.expiresAt).slice(0, 10))}<small>token end</small>` : 'Never<small>no expiry set</small>' },
         ],
         rows: [
-          ['Token', `<code>${esc(c.secretHint)}</code>${a.tokenStyle ? ` <span class="muted small">${esc(a.tokenStyle)}</span>` : ''}
-            ${c.extra.expiresAt ? `<div class="muted small">expires ${esc(String(c.extra.expiresAt).replace('T', ' ').slice(0, 16))}</div>` : ''}`],
+          ['Token', `<code>${esc(c.secretHint)}</code>${a.tokenStyle ? ` <span class="muted small">${esc(a.tokenStyle)}</span>` : ''}`],
           ...(scopes.length ? [['Scopes', chipList(scopes)]] : []),
         ],
         error: c.last_error,
@@ -6019,7 +6090,7 @@ async function openGit(id) {
     const cred = await api(`/credentials/${id}`);
     const a = cred.extra.account || {};
     $('#git-name').textContent = cred.name;
-    $('#git-sub').textContent = `${a.login || cred.username || '—'}${a.name ? ` · ${a.name}` : ''} · ${gitLabel(cred.extra.kind)} (${cred.extra.apiUrl})`;
+    $('#git-sub').textContent = `${gitLabel(cred.extra.kind)} account · repositories, branches, commits and runners`;
     const r = await api(`/credentials/${id}/git/repositories`, { method: 'POST' });
     currentGitRepos = r.repositories;
     $('#git-body').innerHTML = renderGitAccount(cred, r.repositories);
@@ -6043,37 +6114,103 @@ $('#btn-git-reauth').addEventListener('click', async (e) => {
   busy(e.target, false);
 });
 
+const REPO_ICONS = {
+  repo: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v15H6.5A2.5 2.5 0 0 0 4 20.5 2.5 2.5 0 0 0 6.5 23H19v-5"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  branch: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M18 9c0 5-6 4-12 8"/></svg>',
+  search: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+};
+/** A steady colour per language name, for the dot beside it. */
+const langHue = (name) => [...String(name)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
+
+let gitRepoFilter = { q: '', vis: 'all' };
+
 function renderGitAccount(cred, repos) {
   const a = cred.extra.account || {};
-  const out = [];
+  const priv = repos.filter((r) => r.private).length;
+  const rl = a.rateLimit;
+  const rlPct = rl?.limit ? Math.round((rl.remaining / rl.limit) * 100) : null;
+  gitRepoFilter = { q: '', vis: 'all' };
 
-  out.push(section('Account', `<div class="tiles">
-    ${tile('Login', val(a.login), val(a.name))}
-    ${tile('Type', val(a.accountType), val(a.company))}
-    ${tile('Repositories', val(repos.length), `${repos.filter((r) => r.private).length} private`)}
-    ${tile('Token', val(a.tokenStyle || 'token'), a.scopes?.length ? `${a.scopes.length} scopes` : 'no scopes reported')}
-    ${a.rateLimit ? tile('API budget', `${a.rateLimit.remaining} / ${a.rateLimit.limit}`, 'requests left this hour') : ''}
-  </div>`));
+  const out = [accountHero({
+    kind: cred.extra.kind || 'github',
+    avatar: a.avatarUrl,
+    title: a.name || a.login || cred.username,
+    sub: [a.login && `@${esc(a.login)}`, a.email && esc(a.email), a.company && esc(a.company)].filter(Boolean).join(' · '),
+    provider: `${gitLabel(cred.extra.kind)}${hostOf(cred.extra.apiUrl) ? ` · ${hostOf(cred.extra.apiUrl)}` : ''}`,
+    status: cred.status,
+    checkedAt: cred.verified_at,
+    chips: [
+      a.accountType && `<span class="chip">${esc(a.accountType)}</span>`,
+      `<span class="chip">${cred.extra.auth === 'oauth' ? 'Browser sign-in' : 'Access token'}</span>`,
+      ...(a.scopes || []).slice(0, 6).map((s) => `<span class="chip">${esc(s)}</span>`),
+      (a.scopes || []).length > 6 ? `<span class="muted small">+${a.scopes.length - 6} more</span>` : '',
+    ].filter(Boolean),
+    stats: [
+      { label: 'Repositories', value: esc(repos.length), sub: `${priv} private · ${repos.length - priv} public` },
+      { label: 'Archived', value: esc(repos.filter((r) => r.archived).length), sub: 'read-only' },
+      { label: 'Token', value: esc(a.tokenStyle || 'token'), sub: a.scopes?.length ? `${a.scopes.length} scopes` : 'no scopes reported' },
+      ...(rl ? [{ label: 'API budget', value: `${esc(rl.remaining)}<em> / ${esc(rl.limit)}</em>`, sub: 'requests left this hour', meter: rlPct, meterTone: rlPct < 10 ? 'err' : rlPct < 25 ? 'warn' : '' }] : []),
+    ],
+  })];
 
   // Filled in by loadGitRunners() once the repository list is on screen.
   out.push('<div class="section" id="git-runners-panel"></div>');
 
-  out.push(section('Repositories', table(
-    [{ label: 'Repository' }, { label: 'Visibility' }, { label: 'Default branch' }, { label: 'Language' }, { label: 'Updated' }],
-    repos.map((r) => [
-      `<button class="link-db" data-repo="${esc(r.fullName)}">${esc(r.fullName)}</button>${r.archived ? ' <span class="badge">archived</span>' : ''}
-       ${r.description ? `<div class="muted small">${esc(r.description)}</div>` : ''}`,
-      r.private ? '<span class="badge warn">private</span>' : '<span class="badge">public</span>',
-      `<code>${val(r.defaultBranch)}</code>`,
-      val(r.language),
-      `<span class="small">${val((r.updatedAt || '').slice(0, 10))}</span>`,
-    ]),
-    'This token cannot see any repositories'
-  )));
-
-  out.push('<p class="muted small">Click a repository to list its branches and recent commits.</p>');
+  out.push(`<div class="section">
+    <div class="section-head"><h2>Repositories</h2><span class="muted small">click one for its branches and recent commits</span></div>
+    <div class="repo-tools">
+      <label class="repo-search">${REPO_ICONS.search}<input id="git-repo-q" type="search" placeholder="Find a repository…" autocomplete="off" spellcheck="false" /></label>
+      <div class="repo-vis" role="group" aria-label="Show">
+        ${[['all', 'All', repos.length], ['private', 'Private', priv], ['public', 'Public', repos.length - priv]]
+          .map(([k, label, n]) => `<button type="button" class="chip-btn${k === 'all' ? ' active' : ''}" data-repo-vis="${k}">${label} <b>${n}</b></button>`).join('')}
+      </div>
+    </div>
+    <div id="git-repo-list">${gitRepoRows(repos)}</div>
+  </div>`);
   return out.join('');
 }
+
+/** The repository rows, after the search box and the visibility filter. */
+function gitRepoRows(repos) {
+  const q = gitRepoFilter.q.trim().toLowerCase();
+  const list = repos.filter((r) => (gitRepoFilter.vis === 'all' || (gitRepoFilter.vis === 'private') === !!r.private)
+    && (!q || r.fullName.toLowerCase().includes(q) || (r.description || '').toLowerCase().includes(q)));
+  if (!list.length) {
+    return `<div class="empty">${repos.length ? 'No repository matches that' : 'This token cannot see any repositories'}</div>`;
+  }
+  return `<div class="repo-list">${list.map((r) => {
+    const [owner, ...rest] = r.fullName.split('/');
+    return `<button type="button" class="repo-row" data-repo="${esc(r.fullName)}">
+      <span class="repo-icon${r.private ? ' private' : ''}">${r.private ? REPO_ICONS.lock : REPO_ICONS.repo}</span>
+      <span class="repo-main">
+        <span class="repo-name"><span class="muted">${esc(owner)} /</span> <b>${esc(rest.join('/') || owner)}</b>
+          ${r.private ? '<span class="badge warn">private</span>' : '<span class="badge">public</span>'}
+          ${r.archived ? '<span class="badge">archived</span>' : ''}</span>
+        ${r.description ? `<span class="repo-desc">${esc(r.description)}</span>` : ''}
+        <span class="repo-meta">
+          ${r.language ? `<span><i class="lang-dot" style="--hue:${langHue(r.language)}"></i>${esc(r.language)}</span>` : ''}
+          ${r.defaultBranch ? `<span>${REPO_ICONS.branch}${esc(r.defaultBranch)}</span>` : ''}
+          ${r.updatedAt ? `<span title="${esc(r.updatedAt)}">Updated ${esc(Date.now() - Date.parse(r.updatedAt) > 30 * 864e5 ? `on ${String(r.updatedAt).slice(0, 10)}` : agoWords(r.updatedAt))}</span>` : ''}
+        </span>
+      </span>
+      <span class="repo-go" aria-hidden="true">›</span>
+    </button>`;
+  }).join('')}</div>`;
+}
+
+$('#git-body').addEventListener('input', (e) => {
+  if (e.target.id !== 'git-repo-q') return;
+  gitRepoFilter.q = e.target.value;
+  $('#git-repo-list').innerHTML = gitRepoRows(currentGitRepos);
+});
+$('#git-body').addEventListener('click', (e) => {
+  const vis = e.target.closest('[data-repo-vis]');
+  if (!vis) return;
+  gitRepoFilter.vis = vis.dataset.repoVis;
+  $$('[data-repo-vis]').forEach((b) => b.classList.toggle('active', b === vis));
+  $('#git-repo-list').innerHTML = gitRepoRows(currentGitRepos);
+});
 
 $('#git-body').addEventListener('click', async (e) => {
   const repoBtn = e.target.closest('button[data-repo]');
@@ -8836,14 +8973,21 @@ function renderCloudflare() {
   ].filter(Boolean);
 
   $('#cf-body').innerHTML = [
-    section('Overview', `<div class="tiles">
-      ${tile('Email', val(a.email), val(a.name))}
-      ${tile('Accounts', val(accounts.length), esc(accounts.map((x) => x.name).join(', ')) || '—')}
-      ${tile('Domains', val(zones.length), `${zones.filter((z) => z.status === 'active').length} active · ${zones.filter((z) => z.status === 'pending').length} pending`)}
-      ${tile('Token', val(a.tokenStatus), a.expiresOn ? `expires ${esc(String(a.expiresOn).slice(0, 10))}` : 'no expiry')}
-      ${typeof a.twoFactor === 'boolean' ? tile('Two-factor', a.twoFactor ? 'on' : 'off', 'on the Cloudflare login') : ''}
-    </div>
-    ${missing.length ? `<div class="msg err" style="margin-top:12px">This token cannot read: ${esc(missing.join('; '))}. Connect again with a new token to add them.</div>` : ''}`),
+    accountHero({
+      kind: 'cloudflare',
+      title: a.name || a.email || c.name,
+      sub: [a.email && a.name ? esc(a.email) : '', u.username && `@${esc(u.username)}`, u.country && esc(u.country)].filter(Boolean).join(' · '),
+      status: c.status,
+      checkedAt: a.checkedAt || c.verified_at,
+      chips: accounts.map((x) => `<span class="chip">${esc(x.name)}</span>`),
+      stats: [
+        { label: 'Domains', value: val(zones.length), sub: `${zones.filter((z) => z.status === 'active').length} active · ${zones.filter((z) => z.status === 'pending').length} pending` },
+        { label: 'Accounts', value: val(accounts.length), sub: accounts.length === 1 ? 'account' : 'accounts' },
+        { label: 'Token', value: val(a.tokenStatus), sub: a.expiresOn ? `expires ${esc(String(a.expiresOn).slice(0, 10))}` : 'no expiry', tone: a.tokenStatus ? (a.tokenStatus === 'active' ? 'ok' : 'warn') : '' },
+        ...(typeof a.twoFactor === 'boolean' ? [{ label: 'Two-factor', value: a.twoFactor ? 'On' : 'Off', sub: 'on the Cloudflare login', tone: a.twoFactor ? 'ok' : 'warn' }] : []),
+      ],
+    }),
+    missing.length ? `<div class="msg err" style="margin:-8px 0 20px">This token cannot read: ${esc(missing.join('; '))}. Connect again with a new token to add them.</div>` : '',
 
     `<div class="grid">
       ${kvCard('Profile', [
@@ -9697,7 +9841,7 @@ async function loadCredentials() {
       stats: [
         { label: 'Repositories', value: `${counted ? esc(a.repositoryCount) : '—'}<small>${counted ? 'on Docker Hub' : 'not read yet'}</small>` },
         { label: 'Access', value: a.access ? `${a.access.push ? 'Can push' : 'Pull only'}<small>${a.access.delete ? 'and delete' : '&nbsp;'}</small>` : '—<small>not read yet</small>', tone: a.access ? (a.access.push ? 'ok' : 'warn') : '' },
-        { label: 'Organisations', value: `${orgs.length}<small>${orgs.length === 1 ? 'organisation' : 'organisations'}</small>` },
+        { label: 'Orgs', value: `${orgs.length}<small>${orgs.length === 1 ? 'organisation' : 'organisations'}</small>` },
       ],
       rows: [
         ['Token', `<code>${esc(c.secretHint)}</code>${a.tokenKind ? ` <span class="muted small">${esc(a.tokenKind)}</span>` : ''}`],
@@ -9870,12 +10014,21 @@ function renderHubRepos(keepFocus = false) {
   const list = q ? all.filter((r) => r.name.includes(q) || r.description.toLowerCase().includes(q)) : all;
   const a = currentDh.extra.account || {};
   $('#dh-body').innerHTML = `
-    <div class="tiles">
-      ${tile('Repositories', hubCount(dhRepos.count), `${all.filter((r) => r.private).length} private · ${all.filter((r) => !r.private).length} public`)}
-      ${tile('Pulls', hubCount(all.reduce((s, r) => s + (r.pulls || 0), 0)), `across ${esc(dhRepos.namespace)}`)}
-      ${tile('Stars', hubCount(all.reduce((s, r) => s + (r.stars || 0), 0)))}
-      ${tile('Token may', a.access ? esc(['pull', a.access.push && 'push', a.access.delete && 'delete'].filter(Boolean).join(', ')) : '—', esc(a.tokenKind || ''))}
-    </div>
+    ${accountHero({
+      kind: 'dockerhub',
+      avatar: a.avatarUrl,
+      title: a.fullName || currentDh.username || currentDh.name,
+      sub: [currentDh.username && `@${esc(currentDh.username)}`, a.email && esc(a.email)].filter(Boolean).join(' · '),
+      status: currentDh.status,
+      checkedAt: currentDh.verified_at,
+      chips: (a.organizations || []).map((o) => `<span class="chip">${esc(o.name)}</span>`),
+      stats: [
+        { label: 'Repositories', value: hubCount(dhRepos.count), sub: `${all.filter((r) => r.private).length} private · ${all.filter((r) => !r.private).length} public` },
+        { label: 'Pulls', value: hubCount(all.reduce((s, r) => s + (r.pulls || 0), 0)), sub: `across ${esc(dhRepos.namespace)}` },
+        { label: 'Stars', value: hubCount(all.reduce((s, r) => s + (r.stars || 0), 0)) },
+        { label: 'Token may', value: a.access ? esc(['pull', a.access.push && 'push', a.access.delete && 'delete'].filter(Boolean).join(', ')) : '—', sub: esc(a.tokenKind || ''), tone: a.access ? (a.access.push ? 'ok' : 'warn') : '' },
+      ],
+    })}
     ${section(`Repositories in ${dhRepos.namespace}`, `
       <input id="dh-search" placeholder="Search repositories" value="${esc(dhFilter)}" autocomplete="off" style="margin-bottom:10px" />
       ${table(

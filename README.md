@@ -272,6 +272,13 @@ rail stays put as you scroll a long panel, and folds into a scrolling row of tab
 | Users     | the Ubuntu accounts on the machine, as cards, with add, edit, SSH keys, lock and delete — [Server users](#server-users) |
 | Runners   | the CI runners installed on this server — [CI runners](#ci-runners)                                                     |
 
+**Cleaning memory.** On the Overview tab, the **RAM** card has **Clean buffers and cache** and the **Swap**
+card has **Clean swap** (editors and admins). Cleaning buffers and cache hands the memory Linux uses to
+speed up disk reads back as free memory — nothing is lost, though the server reads from disk a little
+slower until the cache fills again. Cleaning swap moves everything parked in swap back into RAM; it is
+only allowed when there is enough free RAM to take it (what is in swap plus 256 MB). Both ask before
+running, need a login that can act as root, tell you how much was freed, and refresh the figures.
+
 Overview, Storage, Network, Processes and System come from the stored profile and are instant. The rest talk
 to the server, so they are only fetched when you first open them — opening a server no longer starts several
 SSH sessions at once. **The counts beside the tabs do not wait for that**: as soon as a server's page opens,
@@ -1468,14 +1475,14 @@ Bitbucket _app password_ also works: put your Bitbucket username in the email fi
 
 Every connected account under **Accounts** (git, Cloudflare and Docker Hub alike) is one card:
 
-- a thin strip in the provider's colour along the top, with the provider's logo, or the account's avatar with
-  a small provider badge on it;
-- the account name, the login or email under it, and a status pill (**Connected**, **Token rejected** or
-  **Not checked yet**) with when it was last checked underneath;
-- three quick facts as small tiles. For git these are the hosting, how it was connected and how many scopes.
+- a banner in the provider's colour across the top, naming the provider (and, for git, the host), with a
+  status pill on the right: **Connected**, **Token rejected** or **Not checked yet**;
+- the account's avatar (with a small provider badge) or the provider's logo, overlapping the banner, beside
+  the account name and the login or email;
+- three quick facts in one strip. For git: how it was connected, how many scopes, and when the token expires.
   For Cloudflare: how many accounts and domains, and whether the token is active. For Docker Hub: how many
   repositories, whether it may push, and how many organisations;
-- the masked token, when it expires, and the scopes, domains or repositories it can see;
+- the masked token and the scopes, domains or repositories it can see, then when it was last checked;
 - at the bottom, the buttons. The main button (**Repositories** or **Zones & DNS**) is highlighted, and
   **Disconnect** (**Delete** for Docker Hub) is a small bin icon on the right. Hover over it to see its name,
   and it still asks before removing anything. The pencil icon beside it is **Rename**.
@@ -1503,10 +1510,18 @@ being updated.
 
 ### What you see for each account
 
+Every account's own page (git, Cloudflare and Docker Hub) opens with a profile header in the same style as
+its card: the banner, a large avatar or logo, the name, login and email, tags (account type, how it was
+connected, scopes, Cloudflare accounts or Docker Hub organisations), and a strip of headline numbers.
+
 - **Identity** — login, display name, avatar, account type, company, and what kind of token it is (a
   classic GitHub token with its scopes listed, fine-grained, OAuth, or a Bitbucket API / access token)
-- **API budget** — requests left in the current rate-limit window (GitHub)
-- **Repositories** — everything the token can reach, with visibility, default branch, language and last push
+- **API budget** — requests left in the current rate-limit window, with a bar that turns amber below a
+  quarter and red below a tenth (GitHub)
+- **Repositories** — everything the token can reach, one row each: a lock for private ones, owner and name,
+  public / private / archived tags, the description, language, default branch and when it was last updated.
+  Type in **Find a repository** to search names and descriptions, and use **All / Private / Public** (each
+  with its count) to narrow the list
 - **Drill-down** — click a repository for its branches (protected ones flagged on GitHub and GitLab), click a
   branch for its recent commits
 - **Organisations** — GitHub organisations, GitLab groups or Bitbucket workspaces the account belongs to
@@ -1715,6 +1730,7 @@ panel's address to `ignoreip` in `/etc/fail2ban/jail.d/aj-pilot.local` (under `[
 | `GET`                     | `/api/servers/:id/stats`                                                                                                           | one live sample: CPU, memory, load, disks, network, containers, alerts                         |
 | `GET`                     | `/api/servers/:id/stats/stream`                                                                                                    | the same, pushed every few seconds over server-sent events                                     |
 | `GET`                     | `/api/servers/:id/memory`                                                                                                          | what is using memory, grouped by app, container, system service or login, biggest first        |
+| `POST`                    | `/api/servers/:id/memory/clean`                                                                                                    | `cache`: drop buffers and cache · `swap`: move swap back into RAM (editor)                     |
 | `POST`                    | `/api/servers/:id/containers/:name/action`                                                                                         | `start` / `stop` / `restart` any container on the host                                         |
 | `GET`                     | `/api/servers/:id/containers/:name/logs`                                                                                           | that container's recent output                                                                 |
 | `GET`                     | `/api/servers/:id/containers/:name/stream`                                                                                         | live stats and live logs for the container page (server-sent events)                           |

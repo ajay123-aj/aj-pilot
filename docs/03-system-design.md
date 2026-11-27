@@ -265,6 +265,20 @@ flowchart TD
 
 The tier-1 TCP probe never signs in, so fail2ban's default `normal` mode ignores it; a jail switched to `mode = aggressive` or `ddos` counts those half-open connections and will ban the panel — see `08-limitations-and-roadmap.md`.
 
+**Clean memory (Overview tab).** `POST /api/servers/:id/memory/clean` (`edit`) runs one `rootExec` script. It reads `MemAvailable`, `Buffers`, `Cached`, `SwapTotal` and `SwapFree` from `/proc/meminfo` before and after. Target `cache`: `sync; echo 3 > /proc/sys/vm/drop_caches`. Target `swap`: refuses (exit code → message) when `SwapTotal` is 0, nothing is in swap, or `MemAvailable` < swap used + 256 MB; otherwise `swapoff -a && swapon -a` (timeout 5 min, since paging back in can be slow). The route returns both readings and `freedBytes`, logs `memory_cleaned`, and the browser then calls `POST /facts` and re-renders so the RAM and Swap cards show the new figures.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant P as Panel
+  participant S as Server (root)
+  B->>P: POST /memory/clean { target } (edit)
+  P->>S: rootExec: read /proc/meminfo, drop_caches or swapoff/swapon, read again
+  S-->>P: before / after figures (or refusal code)
+  P-->>B: { before, after, freedBytes } and activity log entry
+  B->>P: POST /facts, then re-render Overview
+```
+
 ### 6.5 Live statistics
 
 `GET /api/servers/:id/stats/stream` is a Server-Sent Events stream backed by one SSH session that samples `/proc` twice, one second apart, and computes rates on the machine itself. It is capped at `STATS_MAX_STREAMS` concurrent streams and `STATS_STREAM_MINUTES` per stream; the browser reconnects after that.

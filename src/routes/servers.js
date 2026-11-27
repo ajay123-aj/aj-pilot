@@ -885,6 +885,76 @@ echo scheduled`, { timeout: 20000 });
   return { rebooting: true };
 }));
 
+/* --------------------------------------------------------- memory clean */
+
+/** Spare RAM `swapoff` must leave, on top of what comes back from swap. */
+const SWAPOFF_MARGIN_KB = 256 * 1024;
+
+const MEMINFO_READ = `awk '/^(MemAvailable|Buffers|Cached|SwapTotal|SwapFree):/ { printf "%s=%s ", $1, $2 } END { print "" }' /proc/meminfo`;
+
+function parseMeminfoLine(line) {
+  const kb = {};
+  for (const m of String(line || '').matchAll(/(\w+):=(\d+)/g)) kb[m[1]] = Number(m[2]);
+  const swapUsed = Math.max(0, (kb.SwapTotal || 0) - (kb.SwapFree || 0));
+  return {
+    availableBytes: (kb.MemAvailable || 0) * 1024,
+    buffersBytes: (kb.Buffers || 0) * 1024,
+    cachedBytes: (kb.Cached || 0) * 1024,
+    swapUsedBytes: swapUsed * 1024,
+  };
+}
+
+/**
+ * Free memory as root: drop the page cache, dentries and inodes ("cache"), or
+ * move everything in swap back into RAM ("swap"). Swap is refused unless the
+ * RAM that is available can take it with room to spare.
+ */
+serversRouter.post('/:id/memory/clean', requirePermission('edit'), serverRoute(async (conn, row, req) => {
+  const target = String(req.body?.target || '');
+  if (target !== 'cache' && target !== 'swap') {
+    throw Object.assign(new Error('Choose what to clean: cache or swap'), { status: 400 });
+  }
+  const action = target === 'cache'
+    ? 'sync; echo 3 > /proc/sys/vm/drop_caches || exit 96'
+    : `total=$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)
+free=$(awk '/^SwapFree:/ {print $2}' /proc/meminfo)
+avail=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+[ "\${total:-0}" -gt 0 ] || exit 93
+used=$((total - free))
+[ "$used" -gt 0 ] || exit 94
+[ "\${avail:-0}" -ge $((used + ${SWAPOFF_MARGIN_KB})) ] || { echo "@@need $used $avail" >&2; exit 95; }
+swapoff -a && swapon -a || exit 96`;
+  const result = await rootExec(conn, row, `set -u
+[ "$(id -u)" = 0 ] || { echo "@@notroot" >&2; exit 97; }
+echo "@@before $(${MEMINFO_READ})"
+${action}
+echo "@@after $(${MEMINFO_READ})"`, { timeout: target === 'swap' ? 300000 : 60000 });
+
+  if (result.code === 97 || /(a password is required|no tty present|not in the sudoers file|incorrect password attempt)/i.test(result.stderr)) {
+    throw new Error(`You are not permitted to clean memory on this server — the SSH login "${row.username}" cannot become root. Connect as root, give it sudo, or store its sudo password on the server.`);
+  }
+  if (result.code === 93) throw new Error('This server has no swap set up');
+  if (result.code === 94) throw new Error('Nothing is in swap — there is nothing to clean');
+  if (result.code === 95) {
+    const [, used, avail] = (result.stderr.match(/@@need (\d+) (\d+)/) || []).map(Number);
+    throw new Error(`Not enough free RAM to take swap back safely: ${Math.round((used || 0) / 1024)} MB is in swap but only ${Math.round((avail || 0) / 1024)} MB of RAM is available (needs swap + 256 MB). Free some memory first.`);
+  }
+  const before = parseMeminfoLine(result.stdout.match(/@@before (.*)/)?.[1]);
+  const afterLine = result.stdout.match(/@@after (.*)/)?.[1];
+  if (result.code !== 0 || !afterLine) {
+    const why = result.stderr.trim().split('\n').slice(-2).join(' · ').slice(0, 200);
+    throw new Error(`Memory could not be cleaned${why ? `: ${why}` : ''}`);
+  }
+  const after = parseMeminfoLine(afterLine);
+  const freedBytes = target === 'cache'
+    ? Math.max(0, (before.buffersBytes + before.cachedBytes) - (after.buffersBytes + after.cachedBytes))
+    : Math.max(0, before.swapUsedBytes - after.swapUsedBytes);
+  const mb = Math.round(freedBytes / 1048576);
+  await logActivity('server', row.id, 'memory_cleaned',
+    `${req.user.name} cleaned ${target === 'cache' ? 'buffers and cache' : 'swap'} on ${row.name} (${mb} MB freed)`);
+  return { target, before, after, freedBytes };
+}));
+
 /* -------------------------------------------------------- IP management */
 
 /** Each network card, its IPv4 address, and whether it is static or from DHCP. */
